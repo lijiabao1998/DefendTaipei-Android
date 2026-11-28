@@ -19,8 +19,8 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
 
 jobs:
-  desktop:
-    name: Desktop (fmt, clippy, tests, native QA)
+  desktop-build:
+    name: Desktop build, tests and audio
     runs-on: ubuntu-latest
     timeout-minutes: 80
     steps:
@@ -47,7 +47,7 @@ jobs:
         run: bash scripts/test-gradle-assemble.sh
 
       - name: Python update, signature and audio helpers
-        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/tests -p 'test_*.py' -v
+        run: PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -m unittest discover -s scripts/tests -p 'test_*.py' -v
 
       - name: cargo clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
@@ -90,8 +90,50 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Native GPU screenshots and save/continue flow
+      - name: Share the tested desktop binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-qa-binary
+          path: target/debug/defend-taipei
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload geometry and lighting inventories
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-qa-workloads
+          path: native-qa/*-workload.json
+          if-no-files-found: error
+          retention-days: 14
+
+  desktop-visuals:
+    name: Native GPU (${{ matrix.shard }})
+    needs: desktop-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 58
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [campaign, scenery]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev libasound2-plugins libudev-dev libwayland-dev libxkbcommon-dev pkg-config mesa-vulkan-drivers pulseaudio pulseaudio-utils python3-pil
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-qa-binary
+          path: target/debug
+
+      - run: chmod +x target/debug/defend-taipei
+
+      - name: Native GPU screenshots
         env:
+          DEFEND_TAIPEI_QA_SHARD: ${{ matrix.shard }}
           DEFEND_TAIPEI_QA_OUT: ${{ github.workspace }}/native-qa
           DEFEND_TAIPEI_SAVE_DIR: ${{ runner.temp }}/defendtaipei-qa-save
           DEFEND_TAIPEI_PERF: "0"
@@ -100,14 +142,55 @@ jobs:
         run: |
           export VK_ICD_FILENAMES="$(python3 -c 'from pathlib import Path; paths=sorted(Path("/usr/share/vulkan/icd.d").glob("lvp_icd*.json")); print(paths[0] if paths else "")')"
           test -n "$VK_ICD_FILENAMES"
-          # Preserve all Wave 4/5 scenes plus Wave 6 + Heli captures (89 total).
-          # Keep the 45-minute internal deadline for Lavapipe software rendering plus one minute for its report.
-          # The desktop job remains 80 minutes.
           timeout 2760s target/debug/defend-taipei --qa > native-qa.log 2>&1
+
+      - name: Upload raw captures and game report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-qa-${{ matrix.shard }}
+          path: |
+            native-qa/
+            native-qa.log
+          if-no-files-found: error
+          retention-days: 14
+
+  desktop:
+    name: Desktop (fmt, clippy, tests, native QA)
+    needs: [desktop-build, desktop-visuals]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require both GPU processes and the tested build
+        env:
+          BUILD_RESULT: ${{ needs.desktop-build.result }}
+          GPU_RESULT: ${{ needs.desktop-visuals.result }}
+        run: test "$BUILD_RESULT" = success && test "$GPU_RESULT" = success
+
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-qa-campaign
+          path: shard-data/campaign
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-qa-scenery
+          path: shard-data/scenery
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-qa-workloads
+          path: native-qa
+
+      - name: Verify all 89 screenshots and the continuous save flow
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-pil
+          /usr/bin/python3 scripts/join-native-qa.py shard-data native-qa
+          cat shard-data/campaign/native-qa.log shard-data/scenery/native-qa.log > native-qa.log
           /usr/bin/python3 - <<'PY'
           import json
           report = json.load(open("native-qa/qa-report.json"))
-          assert report["success"] and report["scope"] == "full", report
+          assert report["success"] and report["scope"] == "full_sharded", report
           assert report["expected_captures"] == 89 and len(report["captures"]) == 89, report
           exterior = [capture["exterior"] for capture in report["captures"] if "exterior" in capture]
           assert len(exterior) == 6, report
@@ -380,7 +463,7 @@ jobs:
           assert restored["restoration_hits"] == sum(sample["matched"] for sample in restored["comparisons"]), restored
           assert restored["restoration_hits"] * 10 >= restored["restoration_samples"] * 9, restored
           PY
-          python3 scripts/verify-wave5-native.py --report native-qa/qa-report.json
+          /usr/bin/python3 scripts/verify-wave5-native.py --report native-qa/qa-report.json
 
       - name: Upload native QA evidence
         if: always()

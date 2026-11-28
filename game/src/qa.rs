@@ -211,6 +211,21 @@ struct Stage {
     flow: ExpectedFlow,
 }
 
+// Both CI processes enter ordinary gameplay. All stateful campaign stages, including
+// the save and continue pair, stay in one process; scenery fixtures set their own view.
+fn capture_group(index: usize, stage: &Stage) -> &'static str {
+    match stage.action {
+        _ if index == 0 => "shared",
+        Action::ChooseSurvivor | Action::ReviewDeparture | Action::Depart | Action::Skip => {
+            "shared"
+        }
+        Action::Exterior(_) | Action::Commercial(_) | Action::Streets(_) | Action::Lighting(_) => {
+            "scenery"
+        }
+        _ => "campaign",
+    }
+}
+
 const STAGES: &[Stage] = &[
     Stage {
         name: "01-title-landscape",
@@ -1034,6 +1049,8 @@ struct QaReport {
     success: bool,
     scope: &'static str,
     expected_captures: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    stage_manifest: Vec<(&'static str, [u32; 2], &'static str)>,
     renderer: String,
     captures: Vec<Capture>,
     assertions: Vec<String>,
@@ -1133,10 +1150,22 @@ impl Plugin for QaPlugin {
             std::env::var_os("DEFEND_TAIPEI_QA_LIGHTING_ONLY").is_some_and(|value| value == "1");
         let wave5_only =
             std::env::var_os("DEFEND_TAIPEI_QA_WAVE5_ONLY").is_some_and(|value| value == "1");
+        let ci_shard =
+            std::env::var("DEFEND_TAIPEI_QA_SHARD")
+                .ok()
+                .map(|name| match name.as_str() {
+                    "campaign" => "campaign",
+                    "scenery" => "scenery",
+                    _ => panic!("Unknown visual QA shard {name}"),
+                });
         let stages: Vec<_> = STAGES
             .iter()
             .enumerate()
             .filter_map(|(index, stage)| {
+                if let Some(shard) = ci_shard {
+                    let group = capture_group(index, stage);
+                    return (group == shard || group == "shared").then_some(index);
+                }
                 ((!exterior_only
                     && !commercial_only
                     && !streets_only
@@ -1174,7 +1203,9 @@ impl Plugin for QaPlugin {
                 .then_some(index)
             })
             .collect();
-        let scope = if wave5_only {
+        let scope = if let Some(shard) = ci_shard {
+            shard
+        } else if wave5_only {
             "wave5_subset"
         } else if lighting_only {
             "lighting_subset"
@@ -1230,6 +1261,17 @@ impl Plugin for QaPlugin {
                     success: false,
                     scope,
                     expected_captures,
+                    stage_manifest: if ci_shard.is_some() {
+                        STAGES
+                            .iter()
+                            .enumerate()
+                            .map(|(index, stage)| {
+                                (stage.name, stage.size, capture_group(index, stage))
+                            })
+                            .collect()
+                    } else {
+                        Vec::new()
+                    },
                     renderer: String::new(),
                     captures: Vec::new(),
                     assertions: Vec::new(),
@@ -1762,13 +1804,13 @@ fn enter_stage(world: &mut World, run: &mut QaRun, stage: &Stage) -> Result<(), 
         Action::Map => {
             // Resume the pre-existing route at its exterior-cutaway camera,
             // time, power and weather after the commercial/street/lighting sequences.
-            // Exploration from the extra real-world fixture positions remains;
-            // these stages are retained, not claimed to have identical pixels.
-            if run.stage > 0
-                && matches!(
-                    STAGES[run.stages[run.stage - 1]].action,
-                    Action::Commercial(_) | Action::Streets(_) | Action::Lighting(_)
-                )
+            // The campaign shard reaches this same map entrance directly from HomeInterior.
+            if run.report.scope == "campaign"
+                || (run.stage > 0
+                    && matches!(
+                        STAGES[run.stages[run.stage - 1]].action,
+                        Action::Commercial(_) | Action::Streets(_) | Action::Lighting(_)
+                    ))
             {
                 let previous =
                     exterior_fixture(crate::map::world(), ExteriorScene::Cutaway, [390, 844])?;
@@ -5081,7 +5123,11 @@ fn finish(world: &mut World, run: &mut QaRun) {
         && run.report.captures.len() == run.stages.len()
         && (matches!(
             run.report.scope,
-            "exterior_subset" | "commercial_subset" | "streets_subset" | "lighting_subset"
+            "exterior_subset"
+                | "commercial_subset"
+                | "streets_subset"
+                | "lighting_subset"
+                | "scenery"
         ) || run.continuation_checked);
     let report_path = run.output.join("qa-report.json");
     let result = serde_json::to_vec_pretty(&run.report)
