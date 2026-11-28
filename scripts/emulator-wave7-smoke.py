@@ -26,15 +26,33 @@ def encode(value):
     return (json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n").encode()
 
 
+def display_override(kind, pattern):
+    match = re.search(pattern, audio.adb("shell", "wm", kind))
+    return match.group(1) if match else "reset"
+
+
+def resume(out, tag):
+    device.launch_continue(out, tag, verify_portrait=True)
+    audio.wait_log(r"DTUI flow=Playing viewport=390x844", 1, 20)
+
+
 def run(out):
     device.require_emulator()
     out.mkdir(parents=True, exist_ok=True)
     original = audio.raw_private(audio.SAVE)
     old = LEGACY.read_bytes()
     assert hashlib.sha256(old).hexdigest() == OLD_SHA
+    size = display_override("size", r"Override size:\s*(\d+x\d+)")
+    density = display_override("density", r"Override density:\s*(\d+)")
+    rotation = audio.adb("shell", "settings", "get", "system", "accelerometer_rotation")
+    user_rotation = audio.adb("shell", "settings", "get", "system", "user_rotation")
     try:
+        audio.adb("shell", "wm", "size", "390x844")
+        audio.adb("shell", "wm", "density", "160")
+        audio.adb("shell", "settings", "put", "system", "accelerometer_rotation", "1")
+        device.rotate(False)
         device.install_exact(old, out, "wave6")
-        device.launch_continue(out, "wave6")
+        resume(out, "wave6")
         prior = json.loads(old)
         resumed, _ = device.checkpoint(out, "wave6-resumed", lambda s:
             s["campaign"]["game_min"] > prior["campaign"]["game_min"])
@@ -46,7 +64,7 @@ def run(out):
         market["player"]["position"] = [-40, 0, 610]
         market["inventory"] = {"items": [["cig", 40]], "equipped": ""}
         device.install_exact(encode(market), out, "market-setup")
-        device.launch_continue(out, "market")
+        resume(out, "market")
         audio.screenshot(out, "dongyuan-street", device.PORTRAIT)
         device.tap_panel("Interact", "None")
         device.panel("Some(Trade)")
@@ -63,7 +81,7 @@ def run(out):
         setup["player"].update(position=[FINAL_POST[0]-1.3, 0, FINAL_POST[1]], hp=100, bleed=False, stun=0)
         setup["inventory"] = {"items": [["t65k2", 1], ["a556n", 80], ["vest", 1]], "equipped": "t65k2"}
         device.install_exact(encode(setup), out, "prior-encounters")
-        device.launch_continue(out, "last-neighbourhood")
+        resume(out, "last-neighbourhood")
         fourteen, saved = device.checkpoint(out, "fourteen", lambda s: len(s["campaign"]["reclaimed"]) == 14)
         assert "雙園" not in fourteen["campaign"]["reclaimed"]
         assert FINAL not in fourteen["world"]["dead"]
@@ -72,7 +90,7 @@ def run(out):
         # replacement or file editing between this checkpoint and victory.
         audio.adb("shell", "am", "force-stop", audio.PKG)
         assert audio.raw_private(audio.SAVE) == saved
-        device.launch_continue(out, "fourteen-cold")
+        resume(out, "fourteen-cold")
         pad = device.wait_json("DTPAD layout=", lambda v: not v["driving"] and tuple(v["viewport"]) == device.PORTRAIT)
         deadline = time.monotonic() + 50
         while time.monotonic() < deadline and not re.search(END, audio.logs()):
@@ -90,7 +108,15 @@ def run(out):
             "final_district": "雙園", "ending": "Reclaimed"}))
     finally:
         (out / "last-logcat.txt").write_text(audio.logs(), encoding="utf8")
+        (out / "last-screen.png").write_bytes(audio.adb("exec-out", "screencap", "-p", binary=True))
         device.install_exact(original, out, "restored-baseline")
+        audio.adb("shell", "wm", "size", size)
+        audio.adb("shell", "wm", "density", density)
+        for key, value in [("accelerometer_rotation", rotation), ("user_rotation", user_rotation)]:
+            if value in ("", "null"):
+                audio.adb("shell", "settings", "delete", "system", key)
+            else:
+                audio.adb("shell", "settings", "put", "system", key, value)
 
 
 if __name__ == "__main__":
