@@ -132,6 +132,7 @@ impl Door {
 }
 
 #[derive(Clone, Copy, Debug)]
+#[cfg_attr(test, derive(PartialEq))]
 pub struct SignSpec {
     pub p: Vec3,
     pub ry: f32,
@@ -394,11 +395,7 @@ impl WorldData {
         }
         ids.sort_unstable();
         ids.dedup();
-        ids.into_iter().map(move |i| &self.segs[i as usize]).chain(
-            self.districts
-                .into_iter()
-                .flat_map(move |d| d.near(p, CELL)),
-        )
+        ids.into_iter().map(move |i| &self.segs[i as usize])
     }
 
     pub fn segs_in_cell(&self, k: (i32, i32)) -> &[u32] {

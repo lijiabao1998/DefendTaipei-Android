@@ -9,6 +9,22 @@ use bevy::prelude::*;
 use std::collections::{HashMap, VecDeque};
 
 #[test]
+fn adding_outer_collisions_preserves_every_existing_storefront() {
+    let mut core = super::WorldData::load();
+    let plans = |w: &super::WorldData| {
+        w.blds
+            .iter()
+            .map(|b| super::commercial::plan(b, w))
+            .collect::<Vec<_>>()
+    };
+    let original = plans(&core);
+    core.districts = Some(atlas());
+    for (id, (before, after)) in original.into_iter().zip(plans(&core)).enumerate() {
+        assert_eq!(before, after, "storefront of original building {id} moved");
+    }
+}
+
+#[test]
 fn each_outer_post_and_supply_site_is_on_accessible_ground_in_its_own_sector() {
     let city = atlas();
     let obstacles = Obstacles::new(world().clone());

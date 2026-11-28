@@ -152,6 +152,17 @@ impl Obstacles {
         &self.0
     }
 
+    /// Runtime collisions span both maps. Core architectural planning queries
+    /// WorldData directly so an added district cannot rearrange existing shops.
+    fn nearby_walls(&self, p: Vec2) -> impl Iterator<Item = &Seg> {
+        self.0.near_segs(p).chain(
+            self.0
+                .districts
+                .into_iter()
+                .flat_map(move |d| d.near(p, CELL)),
+        )
+    }
+
     /// Segments whose grid cells the line p→q passes (los / shotRay walk).
     fn static_segs_along(&self, p: Vec2, q: Vec2, mut f: impl FnMut(&Seg, bool)) {
         let d = q - p;
@@ -196,7 +207,7 @@ impl Obstacles {
     /// inside the playable bounds.
     pub fn collide(&self, mut p: Vec2, r: f32) -> Vec2 {
         for _ in 0..2 {
-            for s in self.0.near_segs(p) {
+            for s in self.nearby_walls(p) {
                 let d = s.b - s.a;
                 let l2 = d.length_squared().max(1e-12);
                 let t = ((p - s.a).dot(d) / l2).clamp(0.0, 1.0);
@@ -286,7 +297,7 @@ impl Obstacles {
             || p.x > max.x - r
             || p.y > max.y - r
             || self.0.districts.is_some_and(|d| d.inside_building(p))
-            || !self.0.free(p, r)
+            || self.nearby_walls(p).any(|s| seg_dist(p, s.a, s.b) < r)
             || self.0.bld_at(p).is_some()
             || door
     }
@@ -395,7 +406,7 @@ impl Obstacles {
         let mut best = None;
         let mut bd = 8.0;
         let dt = from.distance(tg);
-        let mut candidates: Vec<Seg> = self.0.near_segs(from).copied().collect();
+        let mut candidates: Vec<Seg> = self.nearby_walls(from).copied().collect();
         self.dynamic(None, |hull| candidates.extend(hull.segments()));
         for g in &candidates {
             if g.h.is_none() {
@@ -420,7 +431,7 @@ impl Obstacles {
     /// findCover(): nearest segment within r — `Some(low)` where low = crouch-height cover.
     pub fn find_cover(&self, p: Vec2, r: f32) -> Option<bool> {
         let mut best: Option<(f32, Option<f32>)> = None;
-        for s in self.0.near_segs(p) {
+        for s in self.nearby_walls(p) {
             let d = seg_dist(p, s.a, s.b);
             if d < r && best.is_none_or(|b| d < b.0) {
                 best = Some((d, s.h));
