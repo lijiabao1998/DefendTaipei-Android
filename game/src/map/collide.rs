@@ -160,6 +160,13 @@ impl Obstacles {
         for i in 0..=n {
             let pt = p + d * (i as f32 / n as f32);
             let k = ((pt.x / CELL).floor() as i32, (pt.y / CELL).floor() as i32);
+            if let Some(d) = self.0.districts {
+                for (id, wall) in d.walls_at(k) {
+                    if seen.insert(id | (1 << 31)) {
+                        f(wall, false);
+                    }
+                }
+            }
             for &s in self.0.segs_in_cell(k) {
                 if seen.insert(s) {
                     f(
@@ -238,7 +245,10 @@ impl Obstacles {
                 }
             });
         }
-        p.clamp(self.0.min, self.0.max)
+        {
+            let (min, max) = self.0.play_bounds();
+            p.clamp(min, max)
+        }
     }
 
     /// Substeps keep a long Android frame / NPC tick from crossing a closed
@@ -270,10 +280,12 @@ impl Obstacles {
     fn static_blocked(&self, p: Vec2, r: f32) -> bool {
         let mut door = false;
         self.1.near(p, r, |s| door |= seg_dist(p, s.a, s.b) < r);
-        p.x < self.0.min.x + r
-            || p.y < self.0.min.y + r
-            || p.x > self.0.max.x - r
-            || p.y > self.0.max.y - r
+        let (min, max) = self.0.play_bounds();
+        p.x < min.x + r
+            || p.y < min.y + r
+            || p.x > max.x - r
+            || p.y > max.y - r
+            || self.0.districts.is_some_and(|d| d.inside_building(p))
             || !self.0.free(p, r)
             || self.0.bld_at(p).is_some()
             || door

@@ -32,6 +32,7 @@ struct RenderKey {
     player: IVec2,
     heading: i32,
     progress_tick: u32,
+    held: u16,
     home: Vec2,
     evac: Option<Vec2>,
     toggle: ScreenRect,
@@ -107,11 +108,12 @@ pub(super) fn render(
         Res<Time<Real>>,
         Option<Res<crate::input::ControlPreferences>>,
         Option<Res<crate::vehicles::VehicleFleet>>,
+        Option<Res<crate::game_flow::Campaign>>,
     ),
     mut images: ResMut<Assets<Image>>,
     mut cache: ResMut<MapCache>,
 ) {
-    let (time, controls, fleet) = context;
+    let (time, controls, fleet, campaign) = context;
     let visible = flow.get() == &GameFlow::Playing && !pause.0 && (open.0 || !modal.open);
     if !visible {
         if let Some(root) = cache.root.take() {
@@ -137,6 +139,18 @@ pub(super) fn render(
         open: open.0,
         viewport,
         language: *lang,
+        held: if open.0 {
+            campaign.as_deref().map_or(0, |c| {
+                crate::sectors::SECTORS
+                    .iter()
+                    .enumerate()
+                    .fold(0, |mask, (i, s)| {
+                        mask | (u16::from(c.reclaimed.iter().any(|n| n == s.zh)) << i)
+                    })
+            })
+        } else {
+            0
+        },
         revision: if open.0 { view.revision } else { 0 },
         player: if open.0 {
             (p * 0.5).as_ivec2()
@@ -212,6 +226,7 @@ pub(super) fn render(
         heading,
         key.home,
         key.evac,
+        key.held,
         *lang,
     );
     let image = canvas.to_image(true, false);
@@ -400,6 +415,7 @@ fn draw_paper(
     heading: f32,
     home: Vec2,
     evac: Option<Vec2>,
+    held: u16,
     lang: Language,
 ) -> (Canvas, Vec<Label>) {
     let ratio = (1000.0 / rect.width()).min(800.0 / rect.height()).min(1.0);
@@ -464,6 +480,41 @@ fn draw_paper(
             }
         }
     }
+    if let Some(city) = data.districts {
+        for tile in city.visible_tiles(world_min, world_max) {
+            for park in &tile.parks {
+                let clipped = clip_poly(
+                    park.iter().map(|&v| px(v)).collect(),
+                    Vec2::new(width as f32, height as f32),
+                );
+                c.fill_poly(
+                    &clipped.iter().map(|p| (p.x, p.y)).collect::<Vec<_>>(),
+                    css("#a6b597"),
+                );
+            }
+            for (_, ring) in &tile.buildings {
+                if !ring.iter().any(|&v| progress.explored(v)) {
+                    continue;
+                }
+                let clipped = clip_poly(
+                    ring.iter().map(|&v| px(v)).collect(),
+                    Vec2::new(width as f32, height as f32),
+                );
+                c.fill_poly(
+                    &clipped.iter().map(|p| (p.x, p.y)).collect::<Vec<_>>(),
+                    css("#b5a895"),
+                );
+            }
+            for road in &tile.roads {
+                if let Some((a, b)) = clip_line(px(road.a), px(road.b), width as f32, height as f32)
+                {
+                    let w = (road.width * view.scale * ratio).max(1.);
+                    c.line(a.x, a.y, b.x, b.y, w + 1.2, css("#b8ae96"));
+                    c.line(a.x, a.y, b.x, b.y, w, css("#faf4df"));
+                }
+            }
+        }
+    }
     // Opaque, irregularly toned paper fog prevents unknown streets and labels
     // from becoming an accidental live intelligence map.
     let lo = ((world_min - ORIGIN) / CELL)
@@ -476,16 +527,25 @@ fn draw_paper(
         .max(Vec2::ZERO)
         .as_uvec2();
     for y in lo.y as usize..hi.y as usize {
-        for x in lo.x as usize..hi.x as usize {
-            if progress.revealed.contains(&((y * GRID_W + x) as u16)) {
+        let mut x = lo.x as usize;
+        while x < hi.x as usize {
+            if progress.revealed.contains(&super::cell_id(x, y)) {
+                x += 1;
                 continue;
             }
-            let p = px(ORIGIN + Vec2::new(x as f32, y as f32) * CELL);
+            let from = x;
+            x += 1;
+            if view.scale < 0.4 {
+                while x < hi.x as usize && !progress.revealed.contains(&super::cell_id(x, y)) {
+                    x += 1;
+                }
+            }
+            let p = px(ORIGIN + Vec2::new(from as f32, y as f32) * CELL);
             let shade = 0.19 + ((x * 17 + y * 31) % 5) as f32 * 0.004;
             c.fill_rect(
                 p.x,
                 p.y,
-                CELL * view.scale * ratio + 0.3,
+                (x - from) as f32 * CELL * view.scale * ratio + 0.3,
                 CELL * view.scale * ratio + 0.3,
                 [shade, shade + 0.015, shade, 1.0],
             );
@@ -524,6 +584,56 @@ fn draw_paper(
             }
         }
     }
+    if view.scale >= 0.45
+        && let Some(city) = data.districts
+    {
+        for road in city
+            .visible_tiles(world_min, world_max)
+            .flat_map(|t| &t.roads)
+        {
+            if labels.len() >= 12 {
+                break;
+            }
+            let at = road.a.midpoint(road.b);
+            if road.name.is_empty()
+                || !rect.contains(view.screen(at, rect))
+                || !progress.explored(at)
+                || !used_names.insert(road.name.clone())
+            {
+                continue;
+            }
+            add_marker_label(&mut labels, view, rect, at, &road.name, INK);
+        }
+    }
+    for (i, sector) in crate::sectors::SECTORS.iter().enumerate() {
+        let at = data
+            .districts
+            .and_then(|d| {
+                d.posts
+                    .iter()
+                    .find(|p| crate::sectors::sector_of(p.at) == i)
+            })
+            .map_or(sector.at, |p| p.at);
+        if !progress.explored(at) {
+            continue;
+        }
+        let ours = held & (1 << i) != 0;
+        let status = if ours {
+            tr(lang, "已奪回", "Reclaimed")
+        } else {
+            tr(lang, "佔領中", "Occupied")
+        };
+        let ink = css(if ours { "#467052" } else { "#a74d3d" });
+        marker(&mut c, &px, at, ink, ratio, true);
+        add_marker_label(
+            &mut labels,
+            view,
+            rect,
+            at,
+            &format!("{} · {status}", sector.name(lang)),
+            INK,
+        );
+    }
     for note in &progress.notes {
         let p = Vec2::from_array(note.position);
         marker(&mut c, &px, p, note_color(note.kind), ratio, false);
@@ -547,7 +657,7 @@ fn draw_paper(
                 view,
                 rect,
                 position,
-                tr(lang, "交易點", "Trade"),
+                tr(lang, spot.name_zh, spot.name_en),
                 INK,
             );
         }
@@ -831,6 +941,7 @@ mod tests {
                 heading,
                 home,
                 None,
+                0,
                 Language::ZhTw,
             );
             let pointer = PlayerPointer::new(view.screen(home, rect), heading);

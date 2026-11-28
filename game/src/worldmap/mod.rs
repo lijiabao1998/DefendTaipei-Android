@@ -1,8 +1,7 @@
 //! The survivor's paper map, using the same Wanhua geometry as the world.
 //!
 //! Web reference: `src/map/map.ts` at v24.42.0. Discovery and the four kinds
-//! of player annotations persist with the run. The native scope is the playable
-//! core; it does not pretend that the unported districts or intel systems exist.
+//! of player annotations persist with the run. The original core and the adjoining campaign tiles share one paper map.
 
 #[cfg(test)]
 mod input_tests;
@@ -28,10 +27,27 @@ use crate::ui::{ConsumedPresses, PauseOpen, UiModal};
 
 // Fixed world-space grid, independent of screen size, pan or zoom. Keeping the
 // origin/cell size stable makes old exploration meaningful after an app update.
-pub const GRID_W: usize = 112;
-pub const GRID_H: usize = 100;
+pub const GRID_W: usize = 240;
+pub const GRID_H: usize = 340;
 pub const CELL: f32 = 10.0;
-pub const ORIGIN: Vec2 = Vec2::new(-560.0, -500.0);
+pub const ORIGIN: Vec2 = crate::map::districts::MIN;
+// IDs 0..11200 were serialized with the Wave 6 origin (-560,-500).
+const OUTER_BASE: u32 = 65536;
+fn cell_id(x: usize, y: usize) -> u32 {
+    if (124..236).contains(&x) && (10..110).contains(&y) {
+        ((y - 10) * 112 + x - 124) as u32
+    } else {
+        OUTER_BASE + (y * GRID_W + x) as u32
+    }
+}
+fn valid_id(id: u32) -> bool {
+    if id < 11200 {
+        return true;
+    }
+    id.checked_sub(OUTER_BASE).is_some_and(|v| {
+        (v as usize) < GRID_W * GRID_H && cell_id(v as usize % GRID_W, v as usize / GRID_W) == id
+    })
+}
 pub const MAX_NOTES: usize = 128;
 const REVEAL_RADIUS: f32 = 38.0;
 
@@ -54,15 +70,13 @@ pub struct MapNote {
 #[derive(Resource, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct MapProgress {
-    pub revealed: BTreeSet<u16>,
+    pub revealed: BTreeSet<u32>,
     pub notes: Vec<MapNote>,
 }
 
 impl MapProgress {
     pub fn validate(&self) -> bool {
-        self.revealed
-            .iter()
-            .all(|i| (*i as usize) < GRID_W * GRID_H)
+        self.revealed.iter().all(|&i| valid_id(i))
             && self.notes.len() <= MAX_NOTES
             && self
                 .notes
@@ -71,7 +85,7 @@ impl MapProgress {
     }
 
     pub fn explored(&self, p: Vec2) -> bool {
-        cell_of(p).is_some_and(|(x, y)| self.revealed.contains(&((y * GRID_W + x) as u16)))
+        cell_of(p).is_some_and(|(x, y)| self.revealed.contains(&cell_id(x, y)))
     }
 
     /// Always reveal the cell containing the player, including at cell edges.
@@ -88,7 +102,7 @@ impl MapProgress {
             for x in cx.saturating_sub(span)..=(cx + span).min(GRID_W - 1) {
                 let center = ORIGIN + Vec2::new(x as f32 + 0.5, y as f32 + 0.5) * CELL;
                 if (x == cx && y == cy) || center.distance_squared(p) <= radius * radius {
-                    self.revealed.insert((y * GRID_W + x) as u16);
+                    self.revealed.insert(cell_id(x, y));
                 }
             }
         }
@@ -136,10 +150,13 @@ fn cell_of(p: Vec2) -> Option<(usize, usize)> {
         return None;
     }
     let q = (p - ORIGIN) / CELL;
-    if q.x < 0.0 || q.y < 0.0 || q.x >= GRID_W as f32 || q.y >= GRID_H as f32 {
+    if q.x < 0.0 || q.y < 0.0 || q.x > GRID_W as f32 || q.y > GRID_H as f32 {
         return None;
     }
-    Some((q.x.floor() as usize, q.y.floor() as usize))
+    Some((
+        (q.x.floor() as usize).min(GRID_W - 1),
+        (q.y.floor() as usize).min(GRID_H - 1),
+    ))
 }
 
 #[derive(Resource, Default, Debug)]
@@ -187,7 +204,7 @@ impl MapView {
         self.center + (p - rect.center()) / self.scale
     }
     fn constrain(&mut self) {
-        self.scale = self.scale.clamp(0.08, 5.0);
+        self.scale = self.scale.clamp(0.02, 5.0);
         self.center = self.center.clamp(
             ORIGIN,
             ORIGIN + Vec2::new(GRID_W as f32, GRID_H as f32) * CELL,
@@ -198,7 +215,7 @@ impl MapView {
             return;
         }
         let before = self.world(anchor, rect);
-        self.scale = (self.scale * factor).clamp(0.08, 5.0);
+        self.scale = (self.scale * factor).clamp(0.02, 5.0);
         self.center = before - (anchor - rect.center()) / self.scale;
         self.constrain();
         self.revision += 1;
@@ -807,7 +824,7 @@ mod tests {
     #[test]
     fn corrupt_map_data_cannot_enter_a_validated_save() {
         let mut p = MapProgress::default();
-        p.revealed.insert(u16::MAX);
+        p.revealed.insert(u32::from(u16::MAX));
         assert!(!p.validate());
         p.revealed.clear();
         p.notes.push(MapNote {

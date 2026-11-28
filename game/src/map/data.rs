@@ -185,6 +185,7 @@ pub struct Road {
 }
 
 pub struct WorldData {
+    pub districts: Option<&'static super::districts::Atlas>,
     pub blds: Vec<Bld>,
     pub roads: Vec<Road>,
     pub segs: Vec<Seg>,
@@ -265,6 +266,7 @@ impl WorldData {
             })
             .collect();
         let mut w = WorldData {
+            districts: None,
             blds: Vec::new(),
             roads,
             segs: Vec::new(),
@@ -340,6 +342,14 @@ impl WorldData {
         w
     }
 
+    pub fn play_bounds(&self) -> (Vec2, Vec2) {
+        if self.districts.is_some() {
+            (super::districts::MIN, super::districts::MAX)
+        } else {
+            (self.min, self.max)
+        }
+    }
+
     /// Distance from (x, z) to the nearest road edge (negative = on the carriageway).
     pub fn road_dist(&self, p: Vec2) -> f32 {
         let mut best = 1e9f32;
@@ -384,7 +394,11 @@ impl WorldData {
         }
         ids.sort_unstable();
         ids.dedup();
-        ids.into_iter().map(move |i| &self.segs[i as usize])
+        ids.into_iter().map(move |i| &self.segs[i as usize]).chain(
+            self.districts
+                .into_iter()
+                .flat_map(move |d| d.near(p, CELL)),
+        )
     }
 
     pub fn segs_in_cell(&self, k: (i32, i32)) -> &[u32] {

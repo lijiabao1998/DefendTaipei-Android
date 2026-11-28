@@ -487,8 +487,12 @@ impl ArmorFleet {
         let world = crate::map::world();
         let valid_point = |p: [f32; 2]| {
             p.iter().all(|v| v.is_finite())
-                && Vec2::from_array(p).cmpge(world.min - 256.0).all()
-                && Vec2::from_array(p).cmple(world.max + 256.0).all()
+                && Vec2::from_array(p)
+                    .cmpge(world.play_bounds().0 - 256.0)
+                    .all()
+                && Vec2::from_array(p)
+                    .cmple(world.play_bounds().1 + 256.0)
+                    .all()
         };
         self.units.len() <= 128
             && self

@@ -602,7 +602,7 @@ jobs:
           disable-animations: true
           # android-emulator-runner runs each line as its own `sh -c`, so keep
           # this as a single line (no backslash continuations).
-          script: chmod +x scripts/emulator-smoke.sh scripts/emulator-gameplay-smoke.sh && SMOKE_SECS=45 SMOKE_OUT="$GITHUB_WORKSPACE/emulator-smoke" ./scripts/emulator-smoke.sh "$GITHUB_WORKSPACE/DefendTaipei-x86_64-debug.apk" && python3 scripts/emulator-audio-preflight.py --out "$GITHUB_WORKSPACE/emulator-audio-host" && GAMEPLAY_SMOKE_OUT="$GITHUB_WORKSPACE/emulator-gameplay-smoke" ./scripts/emulator-gameplay-smoke.sh "$GITHUB_WORKSPACE/DefendTaipei-x86_64-debug.apk" && python3 scripts/emulator-audio-smoke.py --apk "$GITHUB_WORKSPACE/DefendTaipei-x86_64-debug.apk" --out "$GITHUB_WORKSPACE/emulator-audio-qa" && timeout 600s python3 scripts/emulator-performance-smoke.py --out "$GITHUB_WORKSPACE/emulator-performance-qa" && timeout 1200s python3 scripts/emulator-wave5-smoke.py --out "$GITHUB_WORKSPACE/emulator-wave5-qa" && UPDATE_SMOKE_OUT="$GITHUB_WORKSPACE/emulator-update-smoke" bash scripts/emulator-update-smoke.sh "$GITHUB_WORKSPACE/DefendTaipei-x86_64-debug.apk"
+          script: chmod +x scripts/emulator-smoke.sh scripts/emulator-gameplay-smoke.sh && SMOKE_SECS=45 SMOKE_OUT="$GITHUB_WORKSPACE/emulator-smoke" ./scripts/emulator-smoke.sh "$GITHUB_WORKSPACE/DefendTaipei-x86_64-debug.apk" && python3 scripts/emulator-audio-preflight.py --out "$GITHUB_WORKSPACE/emulator-audio-host" && GAMEPLAY_SMOKE_OUT="$GITHUB_WORKSPACE/emulator-gameplay-smoke" ./scripts/emulator-gameplay-smoke.sh "$GITHUB_WORKSPACE/DefendTaipei-x86_64-debug.apk" && python3 scripts/emulator-audio-smoke.py --apk "$GITHUB_WORKSPACE/DefendTaipei-x86_64-debug.apk" --out "$GITHUB_WORKSPACE/emulator-audio-qa" && timeout 600s python3 scripts/emulator-performance-smoke.py --out "$GITHUB_WORKSPACE/emulator-performance-qa" && timeout 1200s python3 scripts/emulator-wave5-smoke.py --out "$GITHUB_WORKSPACE/emulator-wave5-qa" && timeout 720s python3 scripts/emulator-wave7-smoke.py --out "$GITHUB_WORKSPACE/emulator-wave7-qa" && UPDATE_SMOKE_OUT="$GITHUB_WORKSPACE/emulator-update-smoke" bash scripts/emulator-update-smoke.sh "$GITHUB_WORKSPACE/DefendTaipei-x86_64-debug.apk"
 
       - name: Upload smoke artifacts
         if: always()
@@ -617,5 +617,6 @@ jobs:
             emulator-audio-host/
             emulator-performance-qa/
             emulator-wave5-qa/
+            emulator-wave7-qa/
           if-no-files-found: warn
           retention-days: 14

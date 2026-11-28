@@ -131,8 +131,8 @@ impl VehicleState {
         let unit = |n: f32| n.is_finite() && (0.0..=1.0).contains(&n);
         self.id < 100_000
             && self.pos.iter().all(|x| x.is_finite())
-            && self.position().cmpge(world.min).all()
-            && self.position().cmple(world.max).all()
+            && self.position().cmpge(world.play_bounds().0).all()
+            && self.position().cmple(world.play_bounds().1).all()
             && self.heading.is_finite()
             && self.heading.abs() < 100_000.0
             && self.turret_yaw.is_finite()

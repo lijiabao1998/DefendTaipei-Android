@@ -16,6 +16,10 @@ pub mod collide;
 pub mod commercial;
 pub mod data;
 pub mod detail;
+#[cfg(test)]
+mod district_tests;
+mod district_view;
+pub mod districts;
 pub mod evac;
 pub mod exterior;
 pub mod fortify;
@@ -61,7 +65,11 @@ static WORLD: OnceLock<Arc<WorldData>> = OnceLock::new();
 
 /// The planned Wanhua world (loaded once, shared by the map, collision and spawn code).
 pub fn world() -> &'static Arc<WorldData> {
-    WORLD.get_or_init(|| Arc::new(WorldData::load()))
+    WORLD.get_or_init(|| {
+        let mut w = WorldData::load();
+        w.districts = Some(districts::atlas());
+        Arc::new(w)
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -385,6 +393,7 @@ impl Plugin for MapPlugin {
             .init_resource::<MapStreaming>()
             .init_resource::<MapReady>()
             .init_resource::<Streamer>()
+            .init_resource::<district_view::Resident>()
             .init_resource::<DetailState>()
             .init_resource::<MapRenderStats>()
             .add_systems(
@@ -400,6 +409,7 @@ impl Plugin for MapPlugin {
                 Update,
                 (
                     stream_chunks,
+                    district_view::stream,
                     near_detail,
                     ready_check,
                     lift_cover,

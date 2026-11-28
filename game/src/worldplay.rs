@@ -272,6 +272,7 @@ impl Plugin for WorldPlayPlugin {
                     apply_actions,
                     tick_needs_weather,
                     remember_deaths,
+                    stream_district_guards,
                     update_environment,
                     update_evac,
                     stream_loot,
@@ -296,7 +297,7 @@ fn next(seed: &mut u32) -> f64 {
     f64::from(*seed) / 4_294_967_296.0
 }
 
-fn plan_world(mut commands: Commands) {
+pub(crate) fn plan_world(mut commands: Commands) {
     let map = world();
     let home = map
         .blds
@@ -395,8 +396,35 @@ fn plan_world(mut commands: Commands) {
             patrol.post = true;
         }
     }
+    let outer = crate::map::districts::atlas();
+    for site in &outer.street_supplies {
+        containers.push(Container {
+            id: site.id.clone(),
+            pos: site.at,
+            kind: site.kind,
+            cabinet: false,
+            furnished: false,
+            label_zh: site.zh,
+            label_en: site.en,
+        });
+    }
+    for &(sector, pos) in &outer.caches {
+        containers.push(Container {
+            id: format!("district:{sector}:supply"),
+            pos,
+            kind: "store",
+            cabinet: false,
+            furnished: false,
+            label_zh: "街坊物資箱",
+            label_en: "Neighbourhood supplies",
+        });
+    }
     commands.insert_resource(crate::sectors::PatrolRoster(
-        patrols.iter().map(|p| (p.id, p.route[0])).collect(),
+        patrols
+            .iter()
+            .map(|p| (p.id, p.route[0]))
+            .chain(outer.posts.iter().map(|p| (p.id, p.at)))
+            .collect(),
     ));
     commands.insert_resource(WorldCatalog {
         containers,
@@ -854,7 +882,7 @@ enum InteractionTarget {
     Npc(crate::dialogue::NpcSpot),
     Door(DoorTarget),
     Container(Container),
-    Trade,
+    Trade(usize),
     Shelter,
     None,
 }
@@ -876,8 +904,8 @@ fn interaction_target(
         return nearest_container(pos, catalog, progress, None, up)
             .map_or(InteractionTarget::None, InteractionTarget::Container);
     }
-    if trade_at(pos.to_array()).is_some() {
-        return InteractionTarget::Trade;
+    if let Some(spot) = trade_at(pos.to_array()) {
+        return InteractionTarget::Trade(spot);
     }
     let door = crate::doors::nearest_door(pos, obstacles);
     let container = nearest_container(pos, catalog, progress, Some(obstacles), None);
@@ -996,9 +1024,9 @@ fn update_interaction_hint(
                     },
                     tr(*lang, c.label_zh, c.label_en),
                 ),
-                InteractionTarget::Trade => (
+                InteractionTarget::Trade(spot) => (
                     tr(*lang, "交易", "Barter"),
-                    tr(*lang, "龍山交易攤", "Longshan barter stall"),
+                    crate::survival::TRADE_SPOTS[spot].name(*lang),
                 ),
                 InteractionTarget::Shelter => (
                     tr(*lang, "避難所", "Shelter"),
@@ -1452,7 +1480,7 @@ fn apply_actions(
                     talk_to.write(crate::dialogue::TalkTo(spot.key));
                     continue;
                 }
-                if let InteractionTarget::Trade = target {
+                if let InteractionTarget::Trade(_) = target {
                     panels.write(OpenPanel(PanelKind::Trade));
                     continue;
                 }
@@ -1869,7 +1897,68 @@ fn tick_needs_weather(
     }
 }
 
-fn remember_deaths(mut died: MessageReader<EnemyDied>, mut progress: ResMut<ScavengeState>) {
+#[derive(Component)]
+pub(crate) struct DistrictGuard;
+
+pub(crate) fn stream_district_guards(
+    mut commands: Commands,
+    flow: Res<State<GameFlow>>,
+    player: Query<&Transform, With<Player>>,
+    progress: Res<ScavengeState>,
+    guards: Query<(Entity, &Enemy), With<DistrictGuard>>,
+    mut health: Local<std::collections::HashMap<u32, f32>>,
+    mut loaded: MessageReader<LoadCompleted>,
+    mut started: MessageReader<crate::game_flow::StartGame>,
+) {
+    let reset = loaded.read().count() + started.read().count() > 0;
+    if reset {
+        health.clear();
+    }
+    if *flow.get() != GameFlow::Playing {
+        return;
+    }
+    let Ok(player) = player.single() else { return };
+    let here = player.translation.xz();
+    let posts = &crate::map::districts::atlas().posts;
+    let mut live = HashSet::new();
+    for (entity, enemy) in &guards {
+        let id = enemy.0.id;
+        let home = posts[(id - crate::map::districts::FIRST_ID) as usize].at;
+        if here.distance_squared(home) > 220.0_f32.powi(2)
+            && here.distance_squared(enemy.0.pos) > 220.0_f32.powi(2)
+        {
+            if enemy.0.hp > 0.0 {
+                health.insert(id, enemy.0.hp);
+            }
+            commands.entity(entity).despawn();
+        } else {
+            live.insert(id);
+        }
+    }
+    for post in posts {
+        if !live.contains(&post.id)
+            && !progress.dead.contains(&post.id)
+            && here.distance_squared(post.at) < 170.0_f32.powi(2)
+        {
+            let mut soldier =
+                combat::soldier::Soldier::new(post.id, EnemyKind::Garrison, post.at, vec![post.at]);
+            if let Some(hp) = health.remove(&post.id) {
+                soldier.hp = hp;
+            }
+            commands.spawn((
+                DistrictGuard,
+                Enemy(soldier),
+                Transform::from_xyz(post.at.x, 0., post.at.y),
+                Visibility::default(),
+            ));
+        }
+    }
+}
+
+pub(crate) fn remember_deaths(
+    mut died: MessageReader<EnemyDied>,
+    mut progress: ResMut<ScavengeState>,
+) {
     for death in died.read() {
         if progress.dead.contains(&death.id) {
             continue;
