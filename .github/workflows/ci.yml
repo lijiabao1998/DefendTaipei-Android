@@ -114,7 +114,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [campaign, scenery]
+        shard: [campaign, scenery, encounters]
     steps:
       - uses: actions/checkout@v4
 
@@ -142,6 +142,10 @@ jobs:
         run: |
           export VK_ICD_FILENAMES="$(python3 -c 'from pathlib import Path; paths=sorted(Path("/usr/share/vulkan/icd.d").glob("lvp_icd*.json")); print(paths[0] if paths else "")')"
           test -n "$VK_ICD_FILENAMES"
+          if [ "$DEFEND_TAIPEI_QA_SHARD" = encounters ]; then
+            mkdir -p "$DEFEND_TAIPEI_SAVE_DIR"
+            cp game/tests/fixtures/wave6-android-save.json "$DEFEND_TAIPEI_SAVE_DIR/defendtaipei-native-v1.json"
+          fi
           timeout 2760s target/debug/defend-taipei --qa > native-qa.log 2>&1
 
       - name: Upload raw captures and game report
@@ -161,7 +165,7 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
-      - name: Require both GPU processes and the tested build
+      - name: Require all three GPU processes and the tested build
         env:
           BUILD_RESULT: ${{ needs.desktop-build.result }}
           GPU_RESULT: ${{ needs.desktop-visuals.result }}
@@ -178,6 +182,10 @@ jobs:
           path: shard-data/scenery
       - uses: actions/download-artifact@v4
         with:
+          name: native-qa-encounters
+          path: shard-data/encounters
+      - uses: actions/download-artifact@v4
+        with:
           name: native-qa-workloads
           path: native-qa
 
@@ -186,7 +194,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends python3-pil
           /usr/bin/python3 scripts/join-native-qa.py shard-data native-qa
-          cat shard-data/campaign/native-qa.log shard-data/scenery/native-qa.log > native-qa.log
+          cat shard-data/campaign/native-qa.log shard-data/scenery/native-qa.log shard-data/encounters/native-qa.log > native-qa.log
           /usr/bin/python3 - <<'PY'
           import json
           report = json.load(open("native-qa/qa-report.json"))

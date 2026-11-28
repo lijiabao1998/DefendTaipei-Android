@@ -211,8 +211,8 @@ struct Stage {
     flow: ExpectedFlow,
 }
 
-// Both CI processes enter ordinary gameplay. All stateful campaign stages, including
-// the save and continue pair, stay in one process; scenery fixtures set their own view.
+// Keep the campaign's inventory, transport and save/continue sequence in one process.
+// The nine consecutive encounter fixtures have their own genuine Wave 6 continuation.
 fn capture_group(index: usize, stage: &Stage) -> &'static str {
     match stage.action {
         _ if index == 0 => "shared",
@@ -222,6 +222,15 @@ fn capture_group(index: usize, stage: &Stage) -> &'static str {
         Action::Exterior(_) | Action::Commercial(_) | Action::Streets(_) | Action::Lighting(_) => {
             "scenery"
         }
+        Action::Remnant
+        | Action::RemnantTalk
+        | Action::Reclaim
+        | Action::Airdrop
+        | Action::Upstairs
+        | Action::Rescue
+        | Action::War
+        | Action::Sniper
+        | Action::Heli => "encounters",
         _ => "campaign",
     }
 }
@@ -1104,6 +1113,7 @@ struct QaRun {
     waiting_capture: bool,
     captured: bool,
     checkpoint: Option<Checkpoint>,
+    legacy_continue_requested: bool,
     continuation_checked: bool,
     transport_continuation_checked: bool,
     transport_restore: Option<serde_json::Value>,
@@ -1156,6 +1166,7 @@ impl Plugin for QaPlugin {
                 .map(|name| match name.as_str() {
                     "campaign" => "campaign",
                     "scenery" => "scenery",
+                    "encounters" => "encounters",
                     _ => panic!("Unknown visual QA shard {name}"),
                 });
         let stages: Vec<_> = STAGES
@@ -1164,7 +1175,8 @@ impl Plugin for QaPlugin {
             .filter_map(|(index, stage)| {
                 if let Some(shard) = ci_shard {
                     let group = capture_group(index, stage);
-                    return (group == shard || group == "shared").then_some(index);
+                    return (group == shard || (group == "shared" && shard != "encounters"))
+                        .then_some(index);
                 }
                 ((!exterior_only
                     && !commercial_only
@@ -1253,6 +1265,7 @@ impl Plugin for QaPlugin {
                 waiting_capture: false,
                 captured: false,
                 checkpoint: None,
+                legacy_continue_requested: false,
                 continuation_checked: false,
                 transport_continuation_checked: false,
                 transport_restore: None,
@@ -1336,6 +1349,42 @@ fn flow_matches(world: &World, expected: ExpectedFlow) -> bool {
         | (GameFlow::Playing, ExpectedFlow::Playing) => true,
         _ => false,
     }
+}
+
+fn start_legacy_encounters(world: &mut World, run: &mut QaRun) -> Result<bool, String> {
+    let status = world.resource::<SaveStatus>();
+    if status.error.is_some() || run.started.elapsed() > Duration::from_secs(120) {
+        return Err(format!(
+            "Could not continue the Wave 6 Android save: {}",
+            status.message()
+        ));
+    }
+    if !run.legacy_continue_requested {
+        if status.available && flow_matches(world, ExpectedFlow::Title) {
+            world.write_message(TitleAction::Continue);
+            run.legacy_continue_requested = true;
+        }
+        return Ok(false);
+    }
+    if !run.continuation_checked
+        && !world
+            .resource::<Messages<crate::save::LoadCompleted>>()
+            .is_empty()
+    {
+        let fixture: serde_json::Value =
+            serde_json::from_slice(include_bytes!("../tests/fixtures/wave6-android-save.json"))
+                .map_err(|e| e.to_string())?;
+        let home: Option<[f32; 2]> = serde_json::from_value(fixture["shelter"]["home"].clone())
+            .map_err(|e| e.to_string())?;
+        if world.resource::<Shelter>().home != home
+            || Some(world.resource::<SelectedRole>().id) != fixture["role_id"].as_str()
+        {
+            return Err("The continued shelter and role differ from the Wave 6 fixture".into());
+        }
+        run.continuation_checked = true;
+        run.report.assertions.push("Title Continue loaded the Wave 6 Android shelter and survivor before the nine encounter scenes".into());
+    }
+    Ok(run.continuation_checked && flow_matches(world, ExpectedFlow::Playing))
 }
 
 fn player_position(world: &mut World) -> Result<Vec3, String> {
@@ -5208,6 +5257,13 @@ fn step(world: &mut World, run: &mut QaRun) -> Result<(), String> {
         }
     }
     let stage = &STAGES[run.stages[run.stage]];
+    if run.report.scope == "encounters"
+        && run.stage == 0
+        && !run.entered
+        && !start_legacy_encounters(world, run)?
+    {
+        return Ok(());
+    }
     if !run.entered {
         enter_stage(world, run, stage)?;
     }

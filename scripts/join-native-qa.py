@@ -1,4 +1,4 @@
-"""Assemble the full ordered capture set from two successful native game processes."""
+"""Assemble the full ordered capture set from three successful native game processes."""
 import argparse
 import json
 import shutil
@@ -16,23 +16,24 @@ def require(condition, message):
 def join(parts, output):
     reports = {
         name: json.loads((parts / name / "native-qa" / "qa-report.json").read_text(encoding="utf-8"))
-        for name in ("campaign", "scenery")
+        for name in ("campaign", "scenery", "encounters")
     }
     manifest = reports["campaign"]["stage_manifest"]
-    require(manifest == reports["scenery"]["stage_manifest"], "Shard manifests differ")
+    require(all(report["stage_manifest"] == manifest for report in reports.values()), "Shard manifests differ")
     stages = [name for name, _, _ in manifest]
     require(len(stages) == len(set(stages)) == 89, "Expected 89 distinct canonical stages")
-    require(Counter(group for _, _, group in manifest) == {"campaign": 63, "scenery": 21, "shared": 5},
+    require(Counter(group for _, _, group in manifest) == {"campaign": 54, "scenery": 21, "encounters": 9, "shared": 5},
             "Unexpected stage partition")
     renderer = reports["campaign"]["renderer"]
-    require(renderer and renderer == reports["scenery"]["renderer"], "Native renderers differ")
+    require(renderer and all(report["renderer"] == renderer for report in reports.values()), "Native renderers differ")
 
     output.mkdir(parents=True, exist_ok=True)
     selected = {}
     for shard, report in reports.items():
         require(report["scope"] == shard and report["success"] is True and report["error"] is None,
                 f"{shard} did not complete successfully")
-        expected = [(name, size, group) for name, size, group in manifest if group in (shard, "shared")]
+        groups = (shard,) if shard == "encounters" else (shard, "shared")
+        expected = [(name, size, group) for name, size, group in manifest if group in groups]
         captures = report["captures"]
         require(report["expected_captures"] == len(expected) and
                 [item["stage"] for item in captures] == [name for name, _, _ in expected],
