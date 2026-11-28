@@ -161,11 +161,15 @@ def install_exact(raw: bytes, out: Path, name: str) -> None:
     (out / (name + '-installed.json')).write_bytes(actual)
 
 
-def launch_continue(out: Path, tag: str) -> None:
+def launch_continue(out: Path, tag: str, verify_portrait: bool = False) -> None:
     rotate(False)
     audio.launch()
     audio.wait_log(r'DTUI flow=Title ', 1, 180)
     audio.wait_log(r'DTPERF fps=', 2, 180)
+    if verify_portrait:
+        frame = audio.adb('exec-out', 'screencap', '-p', binary=True)
+        actual = (int.from_bytes(frame[16:20], 'big'), int.from_bytes(frame[20:24], 'big'))
+        assert actual == PORTRAIT, f'Continue needs {PORTRAIT} pixels; Android reported {actual}'
     # The actual shipped title has this stable portrait Continue center.
     audio.tap([194, 598, 196, 600], r'DTUI action=Continue$')
     audio.wait_log(r'DTUI flow=Playing ', 1, 90)

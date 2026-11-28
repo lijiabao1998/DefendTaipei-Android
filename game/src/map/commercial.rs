@@ -82,6 +82,7 @@ pub struct BladeSign {
 }
 
 #[derive(Clone, Debug)]
+#[cfg_attr(test, derive(PartialEq))]
 pub struct CommercialPlan {
     pub family: ShopFamily,
     pub sign_index: usize,

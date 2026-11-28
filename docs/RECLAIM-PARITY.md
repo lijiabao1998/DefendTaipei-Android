@@ -1,4 +1,4 @@
-# Taking back the Wanhua core
+# Taking back the fifteen Wanhua districts
 
 References: `SECTORS`, `sectorOf`, `checkSectors`, `reclaimParty` and `reclaimDawn` in [Web `src/core/main.ts`](https://github.com/lijiabao1998/defendtaipei/blob/b9b0a2736642b37dd45925a4719dfef08b8f36b4/src/core/main.ts), and `reclaimTitle` in [Web `src/systems/reclaim.ts`](https://github.com/lijiabao1998/defendtaipei/blob/b9b0a2736642b37dd45925a4719dfef08b8f36b4/src/systems/reclaim.ts). Native implementation: [`sectors.rs`](../game/src/sectors.rs), [`survival.rs`](../game/src/survival.rs) and [`hud.rs`](../game/src/hud.rs).
 
@@ -16,8 +16,10 @@ References: `SECTORS`, `sectorOf`, `checkSectors`, `reclaimParty` and `reclaimDa
 
 ## Boundaries
 
-The six areas whose anchors lie in the hand-built core (西門町, 中華路, 康定路, 龍山寺, 貴陽街, 華西街) can be taken here. The nine outer areas are garrisoned outposts on streamed district tiles in the Web build. Those tiles are not ported, so the native campaign keeps the Web's fifteen-area ending rule but cannot complete it yet. Street dressing on reclaimed districts (banners while occupied, flags and neighbours afterwards) is a later phase.
+The original core has 64 street patrols. Each outer district has five persistent garrison slots. Only nearby exterior meshes and guards are active. Clearing all fifteen areas triggers the all-clear broadcast and Reclaimed ending. The market is at (-40, 610), separate from the Dongyuan campaign anchor at (-1000, 1550).
 
 ## Checks
 
 Unit tests cover the campaign order of the names, the six core anchors, nearest-anchor assignment against real street positions, "every soldier dead" liberation (including empty areas), the dawn ratios and stash delivery, the gift items and the title fade. Native QA stage `04m-reclaim-title-landscape` kills every soldier of the least-defended core area through real `EnemyDied` messages and checks the reclaimed list, the title and the exact gift added to the bag.
+
+Wave 7 tests continue the byte-exact Android save from [Wave 6 run 46157521669](https://github.com/lijiabao1998/DefendTaipei-Android/actions/runs/46157521669), artifact `emulator-smoke/emulator-gameplay-smoke/after-continue.json`. The AVD test buys at Dongyuan and prepares the previous encounters, saves 14/15 in the app, stops its process, continues the same private save, and uses the ordinary touch attack for the final defender. Screenshots, both save files and the ending log are in `emulator-wave7-qa`.

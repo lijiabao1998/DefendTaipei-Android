@@ -211,6 +211,30 @@ struct Stage {
     flow: ExpectedFlow,
 }
 
+// Keep the campaign's inventory, transport and save/continue sequence in one process.
+// The nine consecutive encounter fixtures have their own genuine Wave 6 continuation.
+fn capture_group(index: usize, stage: &Stage) -> &'static str {
+    match stage.action {
+        _ if index == 0 => "shared",
+        Action::ChooseSurvivor | Action::ReviewDeparture | Action::Depart | Action::Skip => {
+            "shared"
+        }
+        Action::Exterior(_) | Action::Commercial(_) | Action::Streets(_) | Action::Lighting(_) => {
+            "scenery"
+        }
+        Action::Remnant
+        | Action::RemnantTalk
+        | Action::Reclaim
+        | Action::Airdrop
+        | Action::Upstairs
+        | Action::Rescue
+        | Action::War
+        | Action::Sniper
+        | Action::Heli => "encounters",
+        _ => "campaign",
+    }
+}
+
 const STAGES: &[Stage] = &[
     Stage {
         name: "01-title-landscape",
@@ -1034,6 +1058,8 @@ struct QaReport {
     success: bool,
     scope: &'static str,
     expected_captures: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    stage_manifest: Vec<(&'static str, [u32; 2], &'static str)>,
     renderer: String,
     captures: Vec<Capture>,
     assertions: Vec<String>,
@@ -1087,6 +1113,7 @@ struct QaRun {
     waiting_capture: bool,
     captured: bool,
     checkpoint: Option<Checkpoint>,
+    legacy_continue_requested: bool,
     continuation_checked: bool,
     transport_continuation_checked: bool,
     transport_restore: Option<serde_json::Value>,
@@ -1133,10 +1160,24 @@ impl Plugin for QaPlugin {
             std::env::var_os("DEFEND_TAIPEI_QA_LIGHTING_ONLY").is_some_and(|value| value == "1");
         let wave5_only =
             std::env::var_os("DEFEND_TAIPEI_QA_WAVE5_ONLY").is_some_and(|value| value == "1");
+        let ci_shard =
+            std::env::var("DEFEND_TAIPEI_QA_SHARD")
+                .ok()
+                .map(|name| match name.as_str() {
+                    "campaign" => "campaign",
+                    "scenery" => "scenery",
+                    "encounters" => "encounters",
+                    _ => panic!("Unknown visual QA shard {name}"),
+                });
         let stages: Vec<_> = STAGES
             .iter()
             .enumerate()
             .filter_map(|(index, stage)| {
+                if let Some(shard) = ci_shard {
+                    let group = capture_group(index, stage);
+                    return (group == shard || (group == "shared" && shard != "encounters"))
+                        .then_some(index);
+                }
                 ((!exterior_only
                     && !commercial_only
                     && !streets_only
@@ -1174,7 +1215,9 @@ impl Plugin for QaPlugin {
                 .then_some(index)
             })
             .collect();
-        let scope = if wave5_only {
+        let scope = if let Some(shard) = ci_shard {
+            shard
+        } else if wave5_only {
             "wave5_subset"
         } else if lighting_only {
             "lighting_subset"
@@ -1222,6 +1265,7 @@ impl Plugin for QaPlugin {
                 waiting_capture: false,
                 captured: false,
                 checkpoint: None,
+                legacy_continue_requested: false,
                 continuation_checked: false,
                 transport_continuation_checked: false,
                 transport_restore: None,
@@ -1230,6 +1274,17 @@ impl Plugin for QaPlugin {
                     success: false,
                     scope,
                     expected_captures,
+                    stage_manifest: if ci_shard.is_some() {
+                        STAGES
+                            .iter()
+                            .enumerate()
+                            .map(|(index, stage)| {
+                                (stage.name, stage.size, capture_group(index, stage))
+                            })
+                            .collect()
+                    } else {
+                        Vec::new()
+                    },
                     renderer: String::new(),
                     captures: Vec::new(),
                     assertions: Vec::new(),
@@ -1294,6 +1349,42 @@ fn flow_matches(world: &World, expected: ExpectedFlow) -> bool {
         | (GameFlow::Playing, ExpectedFlow::Playing) => true,
         _ => false,
     }
+}
+
+fn start_legacy_encounters(world: &mut World, run: &mut QaRun) -> Result<bool, String> {
+    let status = world.resource::<SaveStatus>();
+    if status.error.is_some() || run.started.elapsed() > Duration::from_secs(120) {
+        return Err(format!(
+            "Could not continue the Wave 6 Android save: {}",
+            status.message()
+        ));
+    }
+    if !run.legacy_continue_requested {
+        if status.available && flow_matches(world, ExpectedFlow::Title) {
+            world.write_message(TitleAction::Continue);
+            run.legacy_continue_requested = true;
+        }
+        return Ok(false);
+    }
+    if !run.continuation_checked
+        && !world
+            .resource::<Messages<crate::save::LoadCompleted>>()
+            .is_empty()
+    {
+        let fixture: serde_json::Value =
+            serde_json::from_slice(include_bytes!("../tests/fixtures/wave6-android-save.json"))
+                .map_err(|e| e.to_string())?;
+        let home: Option<[f32; 2]> = serde_json::from_value(fixture["shelter"]["home"].clone())
+            .map_err(|e| e.to_string())?;
+        if world.resource::<Shelter>().home != home
+            || Some(world.resource::<SelectedRole>().id) != fixture["role_id"].as_str()
+        {
+            return Err("The continued shelter and role differ from the Wave 6 fixture".into());
+        }
+        run.continuation_checked = true;
+        run.report.assertions.push("Title Continue loaded the Wave 6 Android shelter and survivor before the nine encounter scenes".into());
+    }
+    Ok(run.continuation_checked && flow_matches(world, ExpectedFlow::Playing))
 }
 
 fn player_position(world: &mut World) -> Result<Vec3, String> {
@@ -1762,13 +1853,13 @@ fn enter_stage(world: &mut World, run: &mut QaRun, stage: &Stage) -> Result<(), 
         Action::Map => {
             // Resume the pre-existing route at its exterior-cutaway camera,
             // time, power and weather after the commercial/street/lighting sequences.
-            // Exploration from the extra real-world fixture positions remains;
-            // these stages are retained, not claimed to have identical pixels.
-            if run.stage > 0
-                && matches!(
-                    STAGES[run.stages[run.stage - 1]].action,
-                    Action::Commercial(_) | Action::Streets(_) | Action::Lighting(_)
-                )
+            // The campaign shard reaches this same map entrance directly from HomeInterior.
+            if run.report.scope == "campaign"
+                || (run.stage > 0
+                    && matches!(
+                        STAGES[run.stages[run.stage - 1]].action,
+                        Action::Commercial(_) | Action::Streets(_) | Action::Lighting(_)
+                    ))
             {
                 let previous =
                     exterior_fixture(crate::map::world(), ExteriorScene::Cutaway, [390, 844])?;
@@ -5081,7 +5172,11 @@ fn finish(world: &mut World, run: &mut QaRun) {
         && run.report.captures.len() == run.stages.len()
         && (matches!(
             run.report.scope,
-            "exterior_subset" | "commercial_subset" | "streets_subset" | "lighting_subset"
+            "exterior_subset"
+                | "commercial_subset"
+                | "streets_subset"
+                | "lighting_subset"
+                | "scenery"
         ) || run.continuation_checked);
     let report_path = run.output.join("qa-report.json");
     let result = serde_json::to_vec_pretty(&run.report)
@@ -5162,6 +5257,13 @@ fn step(world: &mut World, run: &mut QaRun) -> Result<(), String> {
         }
     }
     let stage = &STAGES[run.stages[run.stage]];
+    if run.report.scope == "encounters"
+        && run.stage == 0
+        && !run.entered
+        && !start_legacy_encounters(world, run)?
+    {
+        return Ok(());
+    }
     if !run.entered {
         enter_stage(world, run, stage)?;
     }

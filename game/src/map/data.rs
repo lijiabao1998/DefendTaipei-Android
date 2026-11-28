@@ -132,6 +132,7 @@ impl Door {
 }
 
 #[derive(Clone, Copy, Debug)]
+#[cfg_attr(test, derive(PartialEq))]
 pub struct SignSpec {
     pub p: Vec3,
     pub ry: f32,
@@ -185,6 +186,7 @@ pub struct Road {
 }
 
 pub struct WorldData {
+    pub districts: Option<&'static super::districts::Atlas>,
     pub blds: Vec<Bld>,
     pub roads: Vec<Road>,
     pub segs: Vec<Seg>,
@@ -265,6 +267,7 @@ impl WorldData {
             })
             .collect();
         let mut w = WorldData {
+            districts: None,
             blds: Vec::new(),
             roads,
             segs: Vec::new(),
@@ -338,6 +341,14 @@ impl WorldData {
         super::interiors::install(&mut w);
         super::upstairs::install(&mut w);
         w
+    }
+
+    pub fn play_bounds(&self) -> (Vec2, Vec2) {
+        if self.districts.is_some() {
+            (super::districts::MIN, super::districts::MAX)
+        } else {
+            (self.min, self.max)
+        }
     }
 
     /// Distance from (x, z) to the nearest road edge (negative = on the carriageway).

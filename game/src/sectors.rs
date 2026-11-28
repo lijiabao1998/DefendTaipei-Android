@@ -8,9 +8,8 @@
 //! food pressed into the player's hands, karma and shelter morale. Each later
 //! 06:00 the reclaimed areas send rice (one per two) and water (one per three).
 //!
-//! The nine outer areas are streamed district tiles in the Web build. Those tiles
-//! are not ported, so their garrisons cannot be fought here yet; their names stay
-//! in the campaign list so the ending keeps the Web's fifteen-area rule.
+//! The nine outer districts each have five permanent roster entries. Their street
+//! entities stream near the player; an unloaded post still counts as occupied.
 
 use bevy::prelude::*;
 

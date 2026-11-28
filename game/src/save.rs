@@ -192,8 +192,8 @@ impl SaveFile {
         }
         let map = crate::map::world();
         let position = Vec2::new(player.position[0], player.position[2]);
-        if !position.cmpge(map.min - 0.1).all()
-            || !position.cmple(map.max + 0.1).all()
+        if !position.cmpge(map.play_bounds().0 - 0.1).all()
+            || !position.cmple(map.play_bounds().1 + 0.1).all()
             || !finite_range(player.position[1], -1.0, 1000.0)
         {
             return Err(SaveError::Invalid("Player is outside the playable map"));
@@ -310,8 +310,12 @@ impl SaveFile {
                 id.is_empty()
                     || id.len() > 256
                     || !point.iter().all(|n| n.is_finite())
-                    || !Vec2::from_array(*point).cmpge(map.min - 256.0).all()
-                    || !Vec2::from_array(*point).cmple(map.max + 256.0).all()
+                    || !Vec2::from_array(*point)
+                        .cmpge(map.play_bounds().0 - 256.0)
+                        .all()
+                    || !Vec2::from_array(*point)
+                        .cmple(map.play_bounds().1 + 256.0)
+                        .all()
                     || !loot_ids.contains(id.as_str())
             })
         {
@@ -1406,6 +1410,8 @@ mod tests {
         assert_eq!(world.resource::<Messages<RestartGame>>().len(), 0);
         assert!(world.resource::<SaveStatus>().error.is_some());
     }
+
+    include!("save/wave7_tests.rs");
 
     fn save_app(path: PathBuf) -> App {
         let mut app = App::new();
