@@ -22,7 +22,7 @@ jobs:
   desktop:
     name: Desktop (fmt, clippy, tests, native QA)
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
 
@@ -95,19 +95,20 @@ jobs:
           DEFEND_TAIPEI_QA_OUT: ${{ github.workspace }}/native-qa
           DEFEND_TAIPEI_SAVE_DIR: ${{ runner.temp }}/defendtaipei-qa-save
           DEFEND_TAIPEI_PERF: "0"
+          DEFEND_TAIPEI_QA_DEADLINE_SECS: "2700"
           BEVY_ASSET_ROOT: ${{ github.workspace }}/game
         run: |
           export VK_ICD_FILENAMES="$(python3 -c 'from pathlib import Path; paths=sorted(Path("/usr/share/vulkan/icd.d").glob("lvp_icd*.json")); print(paths[0] if paths else "")')"
           test -n "$VK_ICD_FILENAMES"
-          # Preserve all 68 Wave 4 scenes in order, then add twelve Wave 5 captures.
-          # Keep the 30-minute internal deadline and one minute for its report.
-          # The desktop job remains 60 minutes.
-          timeout 1860s target/debug/defend-taipei --qa > native-qa.log 2>&1
+          # Preserve all Wave 4/5 scenes plus Wave 6 + Heli captures (89 total).
+          # Keep the 45-minute internal deadline for Lavapipe software rendering plus one minute for its report.
+          # The desktop job remains 80 minutes.
+          timeout 2760s target/debug/defend-taipei --qa > native-qa.log 2>&1
           /usr/bin/python3 - <<'PY'
           import json
           report = json.load(open("native-qa/qa-report.json"))
           assert report["success"] and report["scope"] == "full", report
-          assert report["expected_captures"] == 80 and len(report["captures"]) == 80, report
+          assert report["expected_captures"] == 89 and len(report["captures"]) == 89, report
           exterior = [capture["exterior"] for capture in report["captures"] if "exterior" in capture]
           assert len(exterior) == 6, report
           assert {capture["scene"] for capture in exterior} == {"Townhouse", "Walkup", "Shophouse", "ServiceStair", "Rooftop", "Cutaway"}, report
@@ -229,7 +230,7 @@ jobs:
           09-barter-portrait
           10-title-with-save
           11-continued""".splitlines()
-          assert [capture["stage"] for capture in report["captures"] if "lighting" not in capture and not capture["stage"].startswith("09w")] == original_stages, report
+          assert [capture["stage"] for capture in report["captures"] if "lighting" not in capture and not capture["stage"].startswith(("09w", "12w"))] == original_stages, report
           # Six captures retain the original camera and world fixture. NoSpillControl is
           # explicitly diagnostic: only the actual six SpotLight intensities are zeroed.
           from pathlib import Path
@@ -248,7 +249,7 @@ jobs:
           assert [capture["stage"] for capture in lighting_captures] == expected_lighting_names, lighting_captures
           lighting_insert = original_stages.index("04e-survivor-map-portrait")
           previous_stages = original_stages[:lighting_insert] + expected_lighting_names + original_stages[lighting_insert:]
-          assert [capture["stage"] for capture in report["captures"] if not capture["stage"].startswith("09w")] == previous_stages, report
+          assert [capture["stage"] for capture in report["captures"] if not capture["stage"].startswith(("09w", "12w"))] == previous_stages, report
           workload = json.load(open("native-qa/lighting-workload.json"))
           assert workload["success"] and workload["world_identity_matches_verified_wave3"] and workload["catalogue_deterministic"], workload
           catalog = {int(site["id"]): site for site in workload["light_sites"]}
