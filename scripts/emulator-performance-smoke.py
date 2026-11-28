@@ -219,7 +219,7 @@ def main() -> None:
         layout = open_performance(audio.open_settings())
         audio.tap(layout['profiles'][2], r'DTSETTINGS action=performance_profile value=Balanced')
         audio.tap(layout['frame_caps'][0], r'DTSETTINGS action=frame_cap value=30')
-        audio.tap(layout['render_scales'][1], r'DTSETTINGS action=render_scale value=70')
+        audio.tap(layout['render_scales'][2], r'DTSETTINGS action=render_scale value=70')
         if not audio.preferences()['performance']['overlay']:
             audio.tap(layout['performance_sections'][1], r'DTSETTINGS action=performance_section value=Diagnostics')
             audio.tap(layout['performance_overlay'], r'DTSETTINGS action=performance_overlay value=true')
@@ -284,7 +284,7 @@ def main() -> None:
         layout = open_performance(audio.current_layout(viewport))
         audio.tap(layout['profiles'][3], r'DTSETTINGS action=performance_profile value=Quality')
         audio.tap(layout['frame_caps'][3], r'DTSETTINGS action=frame_cap value=120')
-        audio.tap(layout['render_scales'][3], r'DTSETTINGS action=render_scale value=100')
+        audio.tap(layout['render_scales'][4], r'DTSETTINGS action=render_scale value=100')
         wait_resolution(viewport, 100)
         record['before_thermal'] = wait_json_log('DTPERFORMANCE effective=', lambda value: value['render_scale'] == 100)
         help_text = thermal_service_help()
@@ -310,7 +310,7 @@ def main() -> None:
         layout = open_performance(audio.current_layout(viewport))
         audio.tap(layout['profiles'][2], r'DTSETTINGS action=performance_profile value=Balanced')
         audio.tap(layout['frame_caps'][0], r'DTSETTINGS action=frame_cap value=30')
-        audio.tap(layout['render_scales'][1], r'DTSETTINGS action=render_scale value=70')
+        audio.tap(layout['render_scales'][2], r'DTSETTINGS action=render_scale value=70')
         audio.preferences(lambda prefs: prefs == expected)
         audio.tap(layout['close'], r'DTUI action=SettingsClose')
         record['success'] = True
