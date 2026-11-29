@@ -155,7 +155,8 @@ impl LightingScene {
     fn minute(self) -> f32 {
         match self {
             Self::Day => 720.0,
-            Self::Dusk => 1110.0,
+            // half night on the Taipei daylight curve (18:33)
+            Self::Dusk => crate::map::atmosphere::HALF_DUSK_MINUTE,
             _ => 1320.0,
         }
     }

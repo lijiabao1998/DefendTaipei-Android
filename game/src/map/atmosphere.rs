@@ -75,6 +75,9 @@ pub fn taipei_light(hour: f32) -> (f32, f32) {
     (day, warm)
 }
 
+/// 18:33, the middle of the Taipei dusk (`taipei_light` day = 0.5).
+pub const HALF_DUSK_MINUTE: f32 = 1113.0;
+
 /// The Web's fog and clear colour for the time of day and rain.
 pub fn fog_color(day: f32, warm: f32, rain: f32) -> Color {
     let lerp = |a: Vec3, b: Vec3, t: f32| a + (b - a) * t.clamp(0.0, 1.0);
@@ -669,6 +672,9 @@ mod tests {
         assert!(day.red > 0.6 && night.red < 0.1);
         assert!(sun_offset(8.0, 1.0).y > 20.0 && sun_offset(16.0, 1.0).x < 0.0);
         assert!((night_ev100(0.0) - 8.96).abs() < 1e-6 && night_ev100(1.0) < 7.7);
+        // the dusk lighting capture sits at half night
+        let dusk = lighting_profile(HALF_DUSK_MINUTE, true, 0.0, 0.0).night;
+        assert!((0.495..=0.505).contains(&dusk), "{dusk}");
     }
 
     #[test]
