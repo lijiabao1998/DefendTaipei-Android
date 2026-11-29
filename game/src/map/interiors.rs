@@ -15,8 +15,8 @@ use crate::survival::Stash;
 use crate::worldplay::ScavengeState;
 
 const MAX_ROOM_FIXTURES: usize = 7;
-const MAX_LIVE_ROOMS: usize = 10;
-const LIVE_RANGE: f32 = 44.0;
+const MAX_LIVE_ROOMS: usize = 16;
+const LIVE_RANGE: f32 = 56.0;
 const MAX_PRODUCTS: usize = 18;
 const FRONT_CLEARANCE: f32 = 0.64;
 

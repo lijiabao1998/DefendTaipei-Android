@@ -12,7 +12,7 @@ Open **設定 / Settings → 效能 / Performance** from Home or Pause. **畫面
 
 | Profile | Scene scale when resolution is Auto | Frame-cap behavior | Automatic adjustment |
 | --- | --- | --- | --- |
-| **自動 / Auto** | Android starts at 85%; desktop starts at 100%; low-RAM devices or less than 4 GiB total RAM start at 70% | Uses the supported requested cap; the same memory constraint limits it to 30 FPS | Sustained slow active-gameplay windows can reduce scale, then cap; sustained recovery restores one step at a time |
+| **自動 / Auto** | Android and desktop start at 100%; low-RAM devices or less than 4 GiB total RAM start at 70% | Uses the supported requested cap; the same memory constraint limits it to 30 FPS | Sustained slow active-gameplay windows can reduce scale, then cap; sustained recovery restores one step at a time |
 | **省電 / Battery** | 70% | No more than 30 FPS | Fixed profile; system thermal, battery-saver and memory-pressure protections remain active |
 | **均衡 / Balanced** | 85% | Uses the supported requested cap | Fixed profile; the same system protections remain active |
 | **畫質 / Quality** | 100% | Uses the supported requested cap | Fixed profile; the same system protections remain active |
