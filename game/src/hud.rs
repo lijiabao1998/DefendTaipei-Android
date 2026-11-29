@@ -27,6 +27,8 @@ struct HintText;
 #[derive(Component, Clone, Copy)]
 enum HudLabel {
     Clock,
+    /// The Web status line: 「已奪回街區 0 / 15｜殘存佔領軍 65」.
+    Sectors,
     Meter(usize),
     Gear,
     Utilities,
@@ -173,7 +175,8 @@ fn spawn_hud(mut commands: Commands) {
             Pickable::IGNORE,
         ))
         .with_children(|parent| {
-            parent.spawn(text_node(HudLabel::Clock, 14.0));
+            parent.spawn(text_node(HudLabel::Clock, 15.0));
+            parent.spawn(text_node(HudLabel::Sectors, 11.0));
             for (index, meter_color) in METER_COLORS.iter().enumerate() {
                 parent.spawn(text_node(HudLabel::Meter(index), 12.0));
                 parent
@@ -446,10 +449,13 @@ fn update_hud(
     let minute = campaign.game_min.max(0.0) as u32;
     let night = is_night(f64::from(campaign.game_min));
     let curfew = minute / 60 % 24 >= 20 || minute / 60 % 24 < 6;
+    // the Web clock reads 「第 1 天 08:00」
+    let day = match *lang {
+        Language::ZhTw => format!("第 {} 天", shelter.day),
+        Language::En => format!("Day {}", shelter.day),
+    };
     let clock = format!(
-        "{} {} · {:02}:{:02} · ×{}{}",
-        tr(*lang, "第", "Day"),
-        shelter.day,
+        "{day} {:02}:{:02} · ×{}{}",
         minute / 60 % 24,
         minute % 60,
         if campaign.sleeping {
@@ -508,12 +514,33 @@ fn update_hud(
             String::new()
         }
     );
+    let status = sectors
+        .as_deref()
+        .map_or_else(String::new, |s| match *lang {
+            Language::ZhTw => format!(
+                "已奪回街區 {} / {}｜殘存佔領軍 {}",
+                s.reclaimed,
+                s.counts.len(),
+                s.alive()
+            ),
+            Language::En => format!(
+                "Reclaimed {} / {} · Occupiers left {}",
+                s.reclaimed,
+                s.counts.len(),
+                s.alive()
+            ),
+        });
     for (label, mut text, mut node, mut color) in &mut labels {
         let (next, rect, tint) = match *label {
             HudLabel::Clock => (
                 clock.clone(),
-                ScreenRect::new(10.0, 8.0, width, 21.0),
-                Color::srgb(0.96, 0.84, 0.55),
+                ScreenRect::new(10.0, 5.0, width, 21.0),
+                Color::srgb(0.96, 0.93, 0.86),
+            ),
+            HudLabel::Sectors => (
+                status.clone(),
+                ScreenRect::new(10.0, 26.0, width, 15.0),
+                Color::srgb(0.96, 0.78, 0.38),
             ),
             HudLabel::Meter(index) => {
                 let title = match index {
@@ -526,7 +553,7 @@ fn update_hud(
                     format!("{title}  {:.0}", values[index]),
                     ScreenRect::new(
                         10.0 + (index % 2) as f32 * (cell_w + 14.0),
-                        34.0 + (index / 2) as f32 * 34.0,
+                        43.0 + (index / 2) as f32 * 30.0,
                         cell_w,
                         18.0,
                     ),
@@ -535,17 +562,17 @@ fn update_hud(
             }
             HudLabel::Gear => (
                 gear.clone(),
-                ScreenRect::new(10.0, 105.0, width, 18.0),
+                ScreenRect::new(10.0, 100.0, width, 18.0),
                 Color::srgb(0.91, 0.89, 0.82),
             ),
             HudLabel::Utilities => (
                 utilities.clone(),
-                ScreenRect::new(10.0, 128.0, width, 16.0),
+                ScreenRect::new(10.0, 122.0, width, 16.0),
                 Color::srgb(0.66, 0.70, 0.66),
             ),
             HudLabel::Conditions => (
                 conditions.clone(),
-                ScreenRect::new(10.0, 150.0, width, 40.0),
+                ScreenRect::new(10.0, 142.0, width, 40.0),
                 Color::srgb(1.0, 0.61, 0.43),
             ),
         };
@@ -561,7 +588,7 @@ fn update_hud(
             &mut node,
             ScreenRect::new(
                 10.0 + (i % 2) as f32 * (cell_w + 14.0),
-                54.0 + (i / 2) as f32 * 34.0,
+                61.0 + (i / 2) as f32 * 30.0,
                 cell_w,
                 5.0,
             ),
