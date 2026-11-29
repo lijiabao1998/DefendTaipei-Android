@@ -144,6 +144,7 @@ pub fn run() {
             rescue::RescuePlugin,
             war::WarPlugin,
             sniper::SniperPlugin,
+            map::temple::TemplePlugin,
         ));
     #[cfg(not(target_os = "android"))]
     if qa_mode {

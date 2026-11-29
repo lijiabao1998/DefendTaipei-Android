@@ -343,9 +343,23 @@ fn decode(bytes: &[u8]) -> Result<SaveFile, SaveError> {
     if header.version != SAVE_VERSION {
         return Err(SaveError::Version(header.version));
     }
-    let save: SaveFile = serde_json::from_slice(bytes)?;
+    let mut save: SaveFile = serde_json::from_slice(bytes)?;
+    migrate_doors(&mut save.world);
     save.validate()?;
     Ok(save)
+}
+
+/// v24.15 buildings replaced by a walk-in landmark no longer have a door: a
+/// save made before keeps every other door exactly as it was.
+fn migrate_doors(world: &mut ScavengeState) {
+    let map = crate::map::world();
+    let has_door = |id: &u32| {
+        map.blds
+            .get(*id as usize)
+            .is_none_or(|b| b.door.is_some() || !b.ghost)
+    };
+    world.closed_doors.retain(has_door);
+    world.barricaded_doors.retain(has_door);
 }
 
 fn read_slot(path: &Path) -> Result<SaveFile, SaveError> {
@@ -801,6 +815,23 @@ mod tests {
             rescue: crate::rescue::RescueState::default(),
             snipers: crate::sniper::SniperState::default(),
         }
+    }
+
+    #[test]
+    fn doors_of_buildings_replaced_by_the_temple_are_dropped_on_load() {
+        let map = crate::map::world();
+        let ghost = map
+            .blds
+            .iter()
+            .find(|b| b.ghost)
+            .expect("a replaced building")
+            .id;
+        let door = map.blds.iter().find(|b| b.door.is_some()).unwrap().id;
+        let mut saved = sample();
+        saved.world.closed_doors = vec![door, ghost];
+        let bytes = serde_json::to_vec(&saved).unwrap();
+        let loaded = decode(&bytes).expect("an old save still loads");
+        assert_eq!(loaded.world.closed_doors, vec![door]);
     }
 
     #[test]

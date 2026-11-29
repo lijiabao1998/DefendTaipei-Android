@@ -355,6 +355,18 @@ fn plan_world(mut commands: Commands) {
             label_en: fixture.label_en,
         });
     }
+    // v24.15 the temple's altars and donation boxes (fixed offerings)
+    for c in &crate::map::temple::CONTS {
+        containers.push(Container {
+            id: c.id.into(),
+            pos: crate::map::temple::ORIGIN + c.p,
+            kind: "altar",
+            cabinet: false,
+            furnished: true,
+            label_zh: c.label_zh,
+            label_en: c.label_en,
+        });
+    }
     // A visible water fixture retains the original refill rule: one bottle
     // every 90 game minutes while the water supply is running.
     containers.push(Container {
@@ -1146,6 +1158,13 @@ fn preview_loot_at(
     }
     if progress.searched.iter().any(|key| key == id) {
         return Stash::default();
+    }
+    if let Some(items) = crate::map::temple::fixed_loot(id) {
+        let mut stock = Stash::default();
+        for (key, n) in items {
+            stock.add(key, *n);
+        }
+        return stock;
     }
     let mut stock = if id == HOME_TAP_ID {
         Stash::default()

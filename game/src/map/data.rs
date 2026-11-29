@@ -174,6 +174,10 @@ pub struct Bld {
     pub shack: bool,
     pub seed7: u64,
     pub seed8: u64,
+    /// v24.15 not in the world (replaced by a walk-in landmark). Kept so every
+    /// later building keeps its id and random stream; it has no walls, door,
+    /// collision or footprint lookup.
+    pub ghost: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -331,9 +335,32 @@ impl WorldData {
                 .map(|(p, l)| (p, l, String::new(), String::new(), true)),
         );
         w.plan_buildings(src);
+        super::temple::install(&mut w);
         w.pick_spawn();
         super::fortify::install(&mut w);
         w.props = w.plan_props();
+        // no lamps, parked cars or trees on the temple; old banyans on its square
+        w.props.retain(|p| !super::temple::keep_out(p.p));
+        for (k, b) in super::temple::BANYANS.iter().enumerate() {
+            let p = super::temple::ORIGIN + *b;
+            w.props.push(super::street::Prop {
+                kind: super::street::PropKind::Tree(1),
+                p,
+                ang: k as f32 * 2.1,
+                seed: 7 + k as u32,
+            });
+            for (a, z) in [
+                (Vec2::new(-0.9, 0.0), Vec2::new(0.9, 0.0)),
+                (Vec2::new(0.0, -0.9), Vec2::new(0.0, 0.9)),
+            ] {
+                w.add_seg(Seg {
+                    a: p + a,
+                    b: p + z,
+                    h: None,
+                    bld: None,
+                });
+            }
+        }
         super::wreckage::install(&mut w);
         super::interiors::install(&mut w);
         super::upstairs::install(&mut w);
@@ -498,6 +525,7 @@ impl WorldData {
                 shack: false,
                 seed7: 0,
                 seed8: 0,
+                ghost: false,
             };
             let mut segs: Vec<Seg> = Vec::new();
             let wall = |a: Vec2, cc: Vec2| Seg {
@@ -611,6 +639,27 @@ impl WorldData {
                 if pip(tp, &pts) {
                     b.tank = Some((tp, st));
                 }
+            }
+            // v24.15 the walk-in temple and its square replace the core boxes
+            // there (`ghost`): the same random draws were made, nothing is placed
+            if super::temple::clears_building(c) {
+                b.ghost = true;
+                b.door = None;
+                b.arcade = None;
+                b.sign = None;
+                b.walls.clear();
+                b.wins.clear();
+                b.tank = None;
+                b.rcls = RoofClass::None;
+                b.shack = false;
+                b.h = 0.0;
+                b.lv = 1;
+                b.area = 0.0;
+                b.pts = vec![c, c + Vec2::new(0.01, 0.0), c + Vec2::new(0.0, 0.01)];
+                b.min = c;
+                b.max = c + Vec2::splat(0.01);
+                self.blds.push(b);
+                continue;
             }
             pending_segs.extend(segs);
             for k in cells(b.min, b.max, BG) {

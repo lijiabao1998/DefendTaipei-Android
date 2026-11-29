@@ -321,7 +321,7 @@ pub fn install(w: &mut WorldData) {
     let (wrecks, segs) = plan(
         w,
         |p| p.distance(spawn) < 14.0 || doors.iter().any(|d| d.distance(p) < 2.6),
-        |p| corners.iter().any(|c| c.distance(p) < 7.0),
+        |p| corners.iter().any(|c| c.distance(p) < 7.0) || super::temple::keep_out(p),
     );
     for s in segs {
         w.add_seg(s);

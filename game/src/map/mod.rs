@@ -19,6 +19,7 @@ pub mod evac;
 pub mod fortify;
 pub mod interiors;
 pub mod street;
+pub mod temple;
 pub mod textures;
 pub mod upstairs;
 pub mod wreckage;
@@ -105,7 +106,7 @@ pub fn build_chunk(w: &WorldData, key: ChunkKey, lod: Lod) -> ChunkMeshes {
     street::props(&w.props, min, max, lod == Lod::Far, &mut merged);
     let mut buildings = Vec::new();
     for b in &w.blds {
-        if b.c.x < min.x || b.c.y < min.y || b.c.x >= max.x || b.c.y >= max.y {
+        if b.ghost || b.c.x < min.x || b.c.y < min.y || b.c.x >= max.x || b.c.y >= max.y {
             continue;
         }
         let m = build::building(b, lod);
