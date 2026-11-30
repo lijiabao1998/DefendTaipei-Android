@@ -90,7 +90,7 @@ bash ../scripts/gradle-assemble.sh assembleDebug
 # android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The shared Rust library is packaged with Android GameActivity. The activity follows the orientation sensor. Android renders like the desktop build: two-cascade 2048 px sun shadows, ACES tonemapping, time-of-day distance fog and anti-aliasing (FXAA on Android, where MSAA can panic on some GPUs; 4× MSAA on desktop). No external-storage permission is needed for saves.
+The shared Rust library is packaged with Android GameActivity. The activity follows the orientation sensor. Android renders like the desktop build: two-cascade 2048 px sun shadows, ACES tonemapping, time-of-day distance fog and anti-aliasing (FXAA on Android, where MSAA can panic on some GPUs; 4× MSAA on desktop). Phones drop the sun shadows whenever the performance policy lowers the scene to 70% or 60% (limited memory, Battery, battery saver, heat or sustained slow frames). No external-storage permission is needed for saves.
 
 ## Verification
 

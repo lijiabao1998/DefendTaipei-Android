@@ -43,6 +43,8 @@ The main 3D camera renders into a reusable texture. A separate presentation came
 | 85% | Each dimension × 0.85, rounded to pixels | 72.25% |
 | 70% | Each dimension × 0.70, rounded to pixels | 49% |
 
+On Android the sun's two shadow cascades follow the same ladder: they are rendered at 100% and 85% and dropped at 70% and 60%, so the constrained tier (limited memory, Battery, battery saver, heat or sustained slow frames) also sheds the shadow passes. Desktop always renders them.
+
 These percentages describe scene pixels, not measured GPU savings. The full-resolution interface, composition pass, geometry work and gameplay still have costs. A device limited by CPU work may gain little from reducing scene resolution. Text, buttons and touch targets keep their original window coordinates.
 
 ## Adaptive policy and system protections

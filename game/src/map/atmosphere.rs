@@ -254,6 +254,7 @@ impl Plugin for AtmospherePlugin {
                 (
                     update_materials,
                     update_sky,
+                    apply_shadow_policy,
                     update_lights,
                     update_rain,
                     super::street::furnishings::update_signals,
@@ -395,6 +396,28 @@ fn update_materials(
     if let Some(mut m) = materials.get_mut(&rain.material) {
         let k = 0.35 + 0.65 * p.daylight;
         m.base_color = Color::srgba(0.72 * k, 0.79 * k, 0.82 * k, 0.38);
+    }
+}
+
+/// Sun shadows on a phone follow the resolution ladder: kept while the scene
+/// renders at 85% or more, dropped with it on the constrained tier (low RAM,
+/// Battery, battery saver, heat or sustained slow frames). Desktop always casts.
+pub fn sun_shadows(effective: &crate::performance::EffectivePerformance, android: bool) -> bool {
+    !android || effective.render_scale >= 85
+}
+
+fn apply_shadow_policy(
+    effective: Option<Res<crate::performance::EffectivePerformance>>,
+    mut sun: Query<&mut DirectionalLight, Without<GroundFill>>,
+) {
+    let Some(effective) = effective else {
+        return;
+    };
+    let on = sun_shadows(&effective, cfg!(target_os = "android"));
+    for mut light in &mut sun {
+        if light.shadow_maps_enabled != on {
+            light.shadow_maps_enabled = on;
+        }
     }
 }
 
@@ -679,6 +702,20 @@ mod tests {
                 "abrupt lighting at {minute}"
             );
         }
+    }
+
+    #[test]
+    fn phones_drop_sun_shadows_with_the_constrained_resolution_tier() {
+        use crate::performance::EffectivePerformance;
+        let at = |render_scale| EffectivePerformance {
+            render_scale,
+            ..Default::default()
+        };
+        assert!(sun_shadows(&at(100), true));
+        assert!(sun_shadows(&at(85), true));
+        assert!(!sun_shadows(&at(70), true));
+        assert!(!sun_shadows(&at(60), true));
+        assert!(sun_shadows(&at(60), false), "desktop always casts");
     }
 
     #[test]

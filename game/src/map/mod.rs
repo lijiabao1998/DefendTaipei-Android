@@ -436,9 +436,10 @@ fn setup_map(
     mut mats: ResMut<Assets<StandardMaterial>>,
 ) {
     commands.insert_resource(textures::build_materials(&mut images, &mut mats));
-    // Sun with shadows on every platform: the Web casts them on phones too, and the
-    // long hard shadows down the lanes are much of its look. Two cascades cover
-    // the ±45 m the iso camera shows, like the Web's 2048 px shadow camera.
+    // Sun with shadows: the Web casts them on phones too, and the long hard
+    // shadows down the lanes are much of its look. Two cascades cover the ±45 m
+    // the iso camera shows, like the Web's 2048 px shadow camera. Phones drop
+    // them on the constrained 70%/60% tier (`atmosphere::sun_shadows`).
     commands.insert_resource(bevy::light::DirectionalLightShadowMap { size: 2048 });
     commands.spawn((
         DirectionalLight {
