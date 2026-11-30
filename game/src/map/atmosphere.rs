@@ -254,6 +254,7 @@ impl Plugin for AtmospherePlugin {
                 (
                     update_materials,
                     update_sky,
+                    apply_shadow_policy,
                     update_lights,
                     update_rain,
                     super::street::furnishings::update_signals,
@@ -398,6 +399,38 @@ fn update_materials(
     }
 }
 
+/// Sun shadows on a phone follow the resolution ladder: kept while the scene
+/// renders at 85% or more, dropped with it on the constrained tier (low RAM,
+/// Battery, battery saver, heat or sustained slow frames). Desktop always casts.
+pub fn sun_shadows(effective: &crate::performance::EffectivePerformance, android: bool) -> bool {
+    !android || effective.render_scale >= 85
+}
+
+fn apply_shadow_policy(
+    effective: Option<Res<crate::performance::EffectivePerformance>>,
+    mut sun: Query<&mut DirectionalLight, Without<GroundFill>>,
+) {
+    let Some(effective) = effective else {
+        return;
+    };
+    let on = sun_shadows(&effective, cfg!(target_os = "android"));
+    for mut light in &mut sun {
+        if light.shadow_maps_enabled != on {
+            light.shadow_maps_enabled = on;
+        }
+    }
+}
+
+/// A planned light source that is still there (the temple replaced some buildings).
+fn source_stands(w: &super::WorldData, source: LightSource) -> bool {
+    match source {
+        LightSource::Sign { building_id } | LightSource::Arcade { building_id, .. } => {
+            !w.is_replaced(building_id)
+        }
+        LightSource::Street { .. } => true,
+    }
+}
+
 /// Fog and clear colour follow the time of day and rain; the sun moves across
 /// the sky with the hour and its shadows follow the player (`dayLight` in main.ts).
 #[allow(clippy::type_complexity)]
@@ -505,7 +538,19 @@ fn update_lights(
         for (slot, _, _) in &lights {
             current[slot.slot] = slot.site;
         }
-        let desired = sites.index.select(&sites.sites, player, &current);
+        // v24.15 the signs and arcades of the buildings under the temple are gone
+        let w = world();
+        let desired = sites
+            .index
+            .select(&sites.sites, player, &current)
+            .map(|id| {
+                id.filter(|id| {
+                    sites
+                        .index
+                        .index_of(*id)
+                        .is_none_or(|i| source_stands(w, sites.sites[i].source))
+                })
+            });
         for (mut slot, _, _) in &mut lights {
             slot.target = desired[slot.slot];
         }
@@ -552,7 +597,7 @@ fn rain_positions(center: Vec2, elapsed: f32, amount: f32) -> Vec<[f32; 3]> {
         let y =
             (hash(i, 227) * 13.0 - elapsed * (9.0 + hash(i, 761) * 3.0)).rem_euclid(13.0) + 0.35;
         let p = Vec3::new(center.x + x + y * 0.08, y, center.y + z - y * 0.04);
-        if w.bld_at(p.xz()).is_some() {
+        if w.live_bld_at(p.xz()).is_some() || super::temple::under_roof(p.xz()) {
             continue;
         }
         let tail = p + Vec3::new(0.055, 0.68 + hash(i, 349) * 0.34, -0.025);
@@ -657,6 +702,20 @@ mod tests {
                 "abrupt lighting at {minute}"
             );
         }
+    }
+
+    #[test]
+    fn phones_drop_sun_shadows_with_the_constrained_resolution_tier() {
+        use crate::performance::EffectivePerformance;
+        let at = |render_scale| EffectivePerformance {
+            render_scale,
+            ..Default::default()
+        };
+        assert!(sun_shadows(&at(100), true));
+        assert!(sun_shadows(&at(85), true));
+        assert!(!sun_shadows(&at(70), true));
+        assert!(!sun_shadows(&at(60), true));
+        assert!(sun_shadows(&at(60), false), "desktop always casts");
     }
 
     #[test]

@@ -318,6 +318,8 @@ pub(crate) fn plan_world(mut commands: Commands) {
     let mut containers: Vec<_> = map
         .blds
         .iter()
+        // v24.15 nothing is left in the buildings under the walk-in temple
+        .filter(|b| !map.is_replaced(b.id))
         .filter_map(|b| {
             let door = b.door?;
             let mut pos = door.p - door.n * 2.7;
@@ -345,6 +347,9 @@ pub(crate) fn plan_world(mut commands: Commands) {
     // additional fixtures have stable IDs independent of streaming order.
     for fixture in &map.interiors {
         let Some(kind) = fixture.loot else { continue };
+        if map.is_replaced(fixture.building) {
+            continue;
+        }
         containers.retain(|c| c.id != fixture.id);
         containers.push(Container {
             id: fixture.id.clone(),
@@ -354,6 +359,18 @@ pub(crate) fn plan_world(mut commands: Commands) {
             furnished: true,
             label_zh: fixture.label_zh,
             label_en: fixture.label_en,
+        });
+    }
+    // v24.15 the temple's altars and donation boxes (fixed offerings)
+    for c in &crate::map::temple::CONTS {
+        containers.push(Container {
+            id: c.id.into(),
+            pos: crate::map::temple::ORIGIN + c.p,
+            kind: "altar",
+            cabinet: false,
+            furnished: true,
+            label_zh: c.label_zh,
+            label_en: c.label_en,
         });
     }
     // A visible water fixture retains the original refill rule: one bottle
@@ -720,13 +737,13 @@ fn nearest_container(
             })
             .and_then(floor_container);
     }
-    let building = world().bld_at(pos).map(|b| b.id);
+    let building = world().live_bld_at(pos).map(|b| b.id);
     let mut best = catalog
         .containers
         .iter()
         .filter(|c| {
             c.pos.distance(pos) < 2.2
-                && world().bld_at(c.pos).map(|b| b.id) == building
+                && world().live_bld_at(c.pos).map(|b| b.id) == building
                 && obstacles.is_none_or(|obs| obs.los(pos, c.pos))
         })
         .min_by(|a, b| {
@@ -738,7 +755,7 @@ fn nearest_container(
     for (id, p) in &progress.drops {
         let q = Vec2::from_array(*p);
         if q.distance(pos) < 2.2
-            && world().bld_at(q).map(|b| b.id) == building
+            && world().live_bld_at(q).map(|b| b.id) == building
             && obstacles.is_none_or(|obs| obs.los(pos, q))
             && best
                 .as_ref()
@@ -822,7 +839,8 @@ fn container_reachable(pos: Vec2, container: &Container, obstacles: &Obstacles, 
             });
     }
     pos.distance(container.pos) < 2.2
-        && world().bld_at(pos).map(|b| b.id) == world().bld_at(container.pos).map(|b| b.id)
+        && world().live_bld_at(pos).map(|b| b.id)
+            == world().live_bld_at(container.pos).map(|b| b.id)
         && obstacles.los(pos, container.pos)
 }
 
@@ -1062,6 +1080,14 @@ fn update_interaction_hint(
 }
 
 fn roll_loot(id: &str, kind: &str, minute: f32) -> Stash {
+    // the temple's offerings are set, not rolled
+    if let Some(items) = crate::map::temple::fixed_loot(id) {
+        let mut stock = Stash::default();
+        for (key, n) in items {
+            stock.add(key, *n);
+        }
+        return stock;
+    }
     let mut seed = id_hash(id).wrapping_add(20_261_024);
     roll_loot_with(kind, minute, &mut seed)
 }
@@ -1717,7 +1743,7 @@ fn apply_actions(
                 if campaign.sleeping {
                     campaign.sleeping = false;
                     notice.text = tr(*lang, "你醒了。", "You wake up.").into();
-                } else if world().bld_at(pos).is_none() {
+                } else if world().live_bld_at(pos).is_none() {
                     notice.text =
                         tr(*lang, "只能在室內睡覺。", "You can only sleep indoors.").into();
                 } else if danger_near(pos, &enemies, night) {
@@ -1987,7 +2013,7 @@ fn update_environment(
     ambience.rain = progress.weather.amount;
     ambience.night = night;
     if let Ok(p) = player.single() {
-        ambience.indoor = world().bld_at(p.translation.xz()).is_some();
+        ambience.indoor = world().live_bld_at(p.translation.xz()).is_some();
         ambience.home = shelter.at_home(p.translation.xz().to_array());
     }
 }
