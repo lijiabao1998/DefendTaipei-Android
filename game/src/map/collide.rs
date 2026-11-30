@@ -92,19 +92,24 @@ impl Obstacles {
         obs.replace_dynamic(4, super::wreckage::colliders(&obs.0.wrecks));
         if !obs.0.replaced.is_empty() {
             obs.replace_dynamic(5, super::temple::colliders());
+            obs.replace_dynamic(6, super::landmarks::colliders());
         }
         obs
     }
 
     /// A planned wall or piece of furniture that still stands: the walls and the
-    /// ownerless furniture of buildings the temple replaced are gone.
+    /// ownerless furniture of buildings a landmark replaced are gone, and so is the
+    /// ownerless cover (street lamps, trees) planned on a landmark's footprint.
     fn live_seg(&self, s: &Seg) -> bool {
         if self.0.replaced.is_empty() {
             return true;
         }
         match s.bld {
             Some(id) => !self.0.is_replaced(id),
-            None => !self.0.in_replaced((s.a + s.b) * 0.5),
+            None => {
+                let mid = (s.a + s.b) * 0.5;
+                !self.0.in_replaced(mid) && !super::landmarks::hides(mid)
+            }
         }
     }
 
