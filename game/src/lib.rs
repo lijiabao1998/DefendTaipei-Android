@@ -151,6 +151,7 @@ pub fn run() {
             heli::HeliPlugin,
             npu::NpuPlugin,
             map::temple::TemplePlugin,
+            map::landmarks::LandmarkPlugin,
         ));
     #[cfg(not(target_os = "android"))]
     if qa_mode {

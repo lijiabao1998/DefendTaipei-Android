@@ -1037,8 +1037,9 @@ mod tests {
     fn the_temple_replaces_its_buildings_only_at_runtime() {
         let w = super::super::world();
         assert!(!w.replaced.is_empty());
-        assert_eq!(w.replaced, replaced_ids(w));
-        for &id in &w.replaced {
+        // the temple's buildings are among all the landmarks' replaced buildings
+        assert!(replaced_ids(w).iter().all(|id| w.is_replaced(*id)));
+        for id in replaced_ids(w) {
             let b = &w.blds[id as usize];
             // the planned building is untouched (ids, doors and walls stay audited)
             assert_eq!(b.id, id);
