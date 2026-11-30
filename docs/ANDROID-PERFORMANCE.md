@@ -43,7 +43,9 @@ The main 3D camera renders into a reusable texture. A separate presentation came
 | 85% | Each dimension × 0.85, rounded to pixels | 72.25% |
 | 70% | Each dimension × 0.70, rounded to pixels | 49% |
 
-On Android the sun's two shadow cascades follow the same ladder: they are rendered at 100% and 85% and dropped at 70% and 60%, so the constrained tier (limited memory, Battery, battery saver, heat or sustained slow frames) also sheds the shadow passes. Desktop always renders them.
+On Android the sun's two shadow cascades follow the same ladder: they are rendered at 100% and 85% and dropped at 70% and 60%, so the constrained tier (limited memory, Battery, battery saver, heat or sustained slow frames) also sheds the shadow passes. When sustained slow frames were the reason, the shadows stay off for the rest of the run until the performance settings change, so a borderline phone does not pop them in and out as the policy recovers. Choosing the 70% scale or the Battery profile turns them off by hand. Desktop always renders them.
+
+The sun turns in steps of six game minutes, about every 15 real seconds at the default day length. Bevy keeps cascaded shadows texel-stable only while the light's rotation is constant; a sun that turned a little every frame made every shadow edge crawl, which showed as flicker on phones.
 
 These percentages describe scene pixels, not measured GPU savings. The full-resolution interface, composition pass, geometry work and gameplay still have costs. A device limited by CPU work may gain little from reducing scene resolution. Text, buttons and touch targets keep their original window coordinates.
 

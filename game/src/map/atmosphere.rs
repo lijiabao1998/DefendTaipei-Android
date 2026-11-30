@@ -126,6 +126,22 @@ pub fn night_ev100(night: f32) -> f32 {
     8.96 - 1.3 * night.clamp(0.0, 1.0)
 }
 
+/// Game minutes between steps of the sun: about 15 real seconds at the
+/// default day length, a 1.3° turn the shadows take in one go.
+pub const SUN_STEP_MINUTES: f32 = 6.0;
+
+/// The sun's rotation at `hour`, stepped every [`SUN_STEP_MINUTES`]. A sun that
+/// turns a little every frame defeats the cascade texel snapping and every
+/// shadow edge crawls, which reads as flicker on a phone.
+pub fn sun_rotation(hour: f32, day: f32) -> Quat {
+    let steps = 60.0 / SUN_STEP_MINUTES;
+    let stepped = (hour * steps).floor() / steps;
+    let toward_ground = -sun_offset(stepped, day).normalize();
+    Transform::IDENTITY
+        .looking_to(toward_ground, Vec3::Y)
+        .rotation
+}
+
 /// Where the sun shines from at `hour` (`sun.position` relative to the player).
 pub fn sun_offset(hour: f32, day: f32) -> Vec3 {
     if day <= 0.0 {
@@ -406,14 +422,49 @@ pub fn sun_shadows(effective: &crate::performance::EffectivePerformance, android
     !android || effective.render_scale >= 85
 }
 
+/// Once sustained slow frames have taken a phone to the constrained tier, its
+/// shadows stay off until the player changes the performance settings. Without
+/// this a borderline phone pops its shadows in and out every time the policy
+/// recovers a step and slows down again, which reads as flicker.
+#[derive(Default)]
+pub(crate) struct ShadowLatch {
+    off: bool,
+    preferences: Option<crate::performance::PerformancePreferences>,
+}
+
+pub(crate) fn shadow_state(
+    latch: &mut ShadowLatch,
+    effective: &crate::performance::EffectivePerformance,
+    preferences: &crate::performance::PerformancePreferences,
+    android: bool,
+) -> bool {
+    if latch.preferences != Some(*preferences) {
+        latch.preferences = Some(*preferences);
+        latch.off = false;
+    }
+    let tier = sun_shadows(effective, android);
+    if !tier && effective.reason == "sustained slow frames" {
+        latch.off = true;
+    }
+    tier && !latch.off
+}
+
 fn apply_shadow_policy(
     effective: Option<Res<crate::performance::EffectivePerformance>>,
+    preferences: Option<Res<crate::performance::PerformancePreferences>>,
+    mut latch: Local<ShadowLatch>,
     mut sun: Query<&mut DirectionalLight, Without<GroundFill>>,
 ) {
     let Some(effective) = effective else {
         return;
     };
-    let on = sun_shadows(&effective, cfg!(target_os = "android"));
+    let preferences = preferences.map_or_else(Default::default, |p| *p);
+    let on = shadow_state(
+        &mut latch,
+        &effective,
+        &preferences,
+        cfg!(target_os = "android"),
+    );
     for mut light in &mut sun {
         if light.shadow_maps_enabled != on {
             light.shadow_maps_enabled = on;
@@ -458,10 +509,16 @@ fn update_sky(
     for mut f in &mut fog {
         f.color = color;
     }
+    // Only the rotation matters to a directional light. Bevy keeps its shadow
+    // cascades texel-stable only while that rotation is constant, so it comes
+    // from the stepped sun direction alone, never from positions near the player.
+    let rotation = sun_rotation(hour, p.daylight);
     let target = player.single().map_or(Vec3::ZERO, |t| t.translation);
     for mut t in &mut sun {
-        let from = target + sun_offset(hour, p.daylight);
-        *t = Transform::from_translation(from).looking_at(target, Vec3::Y);
+        if t.rotation != rotation {
+            t.rotation = rotation;
+        }
+        t.translation = target + sun_offset(hour, p.daylight);
     }
     // the eye adapts to the dark: up to 1.3 EV more at night, so the lamp pools
     // and lit windows read on a phone instead of sinking into the ACES toe
@@ -705,6 +762,20 @@ mod tests {
     }
 
     #[test]
+    fn the_sun_turns_in_steps_and_never_with_the_player() {
+        // within a step the rotation is bit-identical, so cascades stay snapped
+        let a = sun_rotation(9.0, 1.0);
+        assert_eq!(a, sun_rotation(9.0 + 0.09, 1.0));
+        assert_ne!(a, sun_rotation(9.0 + 0.1, 1.0));
+        // it shines down, from the side of the sun
+        let forward = a * Vec3::NEG_Z;
+        assert!(forward.y < -0.3);
+        assert!(forward.dot(-sun_offset(9.0, 1.0).normalize()) > 0.9999);
+        // night keeps one fixed moon direction
+        assert_eq!(sun_rotation(1.0, 0.0), sun_rotation(3.5, 0.0));
+    }
+
+    #[test]
     fn phones_drop_sun_shadows_with_the_constrained_resolution_tier() {
         use crate::performance::EffectivePerformance;
         let at = |render_scale| EffectivePerformance {
@@ -716,6 +787,36 @@ mod tests {
         assert!(!sun_shadows(&at(70), true));
         assert!(!sun_shadows(&at(60), true));
         assert!(sun_shadows(&at(60), false), "desktop always casts");
+
+        // a recovered step does not bring the shadows back while slow frames
+        // were the reason; changing the settings does
+        let prefs = crate::performance::PerformancePreferences::default();
+        let mut latch = ShadowLatch::default();
+        assert!(shadow_state(&mut latch, &at(100), &prefs, true));
+        let slow = EffectivePerformance {
+            render_scale: 70,
+            reason: "sustained slow frames".into(),
+            ..Default::default()
+        };
+        assert!(!shadow_state(&mut latch, &slow, &prefs, true));
+        assert!(!shadow_state(&mut latch, &at(85), &prefs, true));
+        let quality = crate::performance::PerformancePreferences {
+            render_scale: 100,
+            ..prefs
+        };
+        assert!(shadow_state(&mut latch, &at(100), &quality, true));
+        // battery or heat (not slow frames) release with the tier
+        let mut latch = ShadowLatch::default();
+        let hot = EffectivePerformance {
+            render_scale: 70,
+            reason: "thermal protection".into(),
+            ..Default::default()
+        };
+        assert!(!shadow_state(&mut latch, &hot, &prefs, true));
+        assert!(shadow_state(&mut latch, &at(100), &prefs, true));
+        // desktop never latches
+        let mut latch = ShadowLatch::default();
+        assert!(shadow_state(&mut latch, &slow, &prefs, false));
     }
 
     #[test]
