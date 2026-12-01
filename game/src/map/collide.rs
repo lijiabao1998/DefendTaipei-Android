@@ -93,6 +93,7 @@ impl Obstacles {
         if !obs.0.replaced.is_empty() {
             obs.replace_dynamic(5, super::temple::colliders());
             obs.replace_dynamic(6, super::landmarks::colliders());
+            obs.replace_dynamic(7, super::huaxi::colliders());
         }
         obs
     }
