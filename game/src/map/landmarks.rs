@@ -87,9 +87,15 @@ pub fn keep_out(p: Vec2) -> bool {
         .any(|s| in_rect(p - s.origin, s.footprint, 1.2))
 }
 
-/// A planned street object (prop, wreck, ownerless cover) that a walk-in landmark or
-/// the temple square has taken the place of.
+/// A planned street object (prop, wreck, ownerless cover) that a walk-in landmark,
+/// the temple square or the 華西街 arcade has taken the place of.
 pub fn hides(p: Vec2) -> bool {
+    solid(p) || super::huaxi::on_walkway(p)
+}
+
+/// Inside a walk-in landmark's walls or on the temple square: nobody walks a
+/// planned route through here (the 華西街 arcade is open to walk down).
+fn solid(p: Vec2) -> bool {
     keep_out(p) || super::temple::keep_out(p)
 }
 
@@ -148,13 +154,13 @@ pub fn clear_route(route: Vec<Vec2>) -> Vec<Vec2> {
     let Some(&first) = route.first() else {
         return route;
     };
-    if hides(first) {
+    if solid(first) {
         return route;
     }
     let mut out = vec![first];
     for ab in route.windows(2) {
         let steps = (ab[0].distance(ab[1]) / 0.5).ceil().max(1.0) as usize;
-        if (1..=steps).any(|k| hides(ab[0].lerp(ab[1], k as f32 / steps as f32))) {
+        if (1..=steps).any(|k| solid(ab[0].lerp(ab[1], k as f32 / steps as f32))) {
             break;
         }
         out.push(ab[1]);
@@ -1230,7 +1236,7 @@ mod tests {
         ];
         let cut = clear_route(route.clone());
         assert_eq!(cut, route[..2].to_vec());
-        assert!(cut.iter().all(|p| !hides(*p)));
+        assert!(cut.iter().all(|p| !solid(*p)));
         let free = vec![bop + Vec2::new(0.0, 40.0), bop + Vec2::new(10.0, 40.0)];
         assert_eq!(clear_route(free.clone()), free);
     }

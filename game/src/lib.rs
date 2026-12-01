@@ -152,6 +152,7 @@ pub fn run() {
             npu::NpuPlugin,
             map::temple::TemplePlugin,
             map::landmarks::LandmarkPlugin,
+            map::huaxi::HuaxiPlugin,
         ));
     #[cfg(not(target_os = "android"))]
     if qa_mode {
