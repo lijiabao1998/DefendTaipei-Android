@@ -29,7 +29,9 @@ All fifteen Wanhua campaign areas connect exploration, combat, carried supplies,
 
 ## Play on Android
 
-Open a successful run of [GitHub Actions CI](https://github.com/lijiabao1998/DefendTaipei-Android/actions/workflows/ci.yml), then download the **DefendTaipei-arm64-debug-apk** artifact. Unzip and install `DefendTaipei-arm64-debug.apk`.
+**Latest build, direct APK (no zip):** [DefendTaipei-arm64.apk](https://github.com/lijiabao1998/DefendTaipei-Android/releases/latest/download/DefendTaipei-arm64.apk)
+
+Every push to `main` that passes all CI checks is published as a [GitHub Release](https://github.com/lijiabao1998/DefendTaipei-Android/releases) named after its commit, with the tested APKs attached as plain files, their SHA-256 sums and the signature reports. Before publishing, CI checks that each APK carries the expected development signer and only its own ABI's native library. The 15 newest builds are kept. Older revisions remain available from a successful [CI run](https://github.com/lijiabao1998/DefendTaipei-Android/actions/workflows/ci.yml): download the **DefendTaipei-arm64-debug-apk** artifact, unzip it and install `DefendTaipei-arm64-debug.apk`.
 
 The phone build requires **Android 12 / API 31 or newer**, **arm64-v8a**, and **Vulkan**. It is a testing APK signed with a fixed, explicitly public AOSP development key. Both ABI builds verify the expected certificate in CI. This key is only for development; release signing remains separate. See [TEST-SIGNING.md](docs/TEST-SIGNING.md). The x86_64 artifact is for the CI emulator. Physical-phone screenshots are available and inform the visual work, but hardware frame rate, thermal behavior and compatibility across devices have not been measured.
 
