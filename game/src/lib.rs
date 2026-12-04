@@ -15,6 +15,7 @@ pub mod combat;
 pub mod device;
 pub mod dialogue;
 pub mod doors;
+pub mod endings;
 pub mod game_flow;
 mod geom;
 pub mod heli;
@@ -136,7 +137,11 @@ pub fn run() {
             worldmap::WorldMapPlugin,
             map::atmosphere::AtmospherePlugin,
         ))
-        .add_plugins((vehicles::VehiclePlugin, combat::armor::ArmorPlugin))
+        .add_plugins((
+            vehicles::VehiclePlugin,
+            combat::armor::ArmorPlugin,
+            endings::EndingsPlugin,
+        ))
         .add_plugins((
             sectors::SectorPlugin,
             dialogue::DialoguePlugin,

@@ -106,6 +106,10 @@ enum Action {
     Sniper,
     /// v24.24 PLA Z-10 patrol helicopter over Wanhua.
     Heli,
+    /// v24.47: an act title card over play.
+    ActCard,
+    /// v24.47: back to the title, then its endings page.
+    EndingsPage,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -203,6 +207,7 @@ enum ExpectedFlow {
     Briefing,
     Prologue,
     Playing,
+    Endings,
 }
 
 struct Stage {
@@ -231,7 +236,9 @@ fn capture_group(index: usize, stage: &Stage) -> &'static str {
         | Action::Rescue
         | Action::War
         | Action::Sniper
-        | Action::Heli => "encounters",
+        | Action::Heli
+        | Action::ActCard
+        | Action::EndingsPage => "encounters",
         _ => "campaign",
     }
 }
@@ -770,6 +777,18 @@ const STAGES: &[Stage] = &[
         size: [1280, 720],
         action: Action::Heli,
         flow: ExpectedFlow::Playing,
+    },
+    Stage {
+        name: "12w10-act-card-landscape",
+        size: [1280, 720],
+        action: Action::ActCard,
+        flow: ExpectedFlow::Playing,
+    },
+    Stage {
+        name: "12w11-endings-portrait",
+        size: [390, 844],
+        action: Action::EndingsPage,
+        flow: ExpectedFlow::Endings,
     },
 ];
 
@@ -1345,6 +1364,9 @@ fn flow_matches(world: &World, expected: ExpectedFlow) -> bool {
         }
         (GameFlow::Title, ExpectedFlow::Briefing) => {
             world.resource::<TitleMenu>().page == TitlePage::Briefing
+        }
+        (GameFlow::Title, ExpectedFlow::Endings) => {
+            world.resource::<TitleMenu>().page == TitlePage::Endings
         }
         (GameFlow::Prologue, ExpectedFlow::Prologue)
         | (GameFlow::Playing, ExpectedFlow::Playing) => true,
@@ -2163,6 +2185,24 @@ fn enter_stage(world: &mut World, run: &mut QaRun, stage: &Stage) -> Result<(), 
             let p = player_position(world)?.xz();
             crate::heli::spawn_qa_heli(world, crate::heli::HeliKind::Z10, p + Vec2::new(6.0, -8.0));
             move_view(world, p, 0.7)?;
+        }
+        Action::ActCard => {
+            world.resource_mut::<crate::dialogue::Dialogue>().0 = None;
+            world.write_message(OpenPanel(PanelKind::Close));
+            world.resource_mut::<Campaign>().notice_t = 0.0;
+            *world.resource_mut::<crate::game_flow::ActCardUp>() = crate::game_flow::ActCardUp {
+                act: Some(4),
+                t: 2.0,
+            };
+            let p = player_position(world)?.xz();
+            move_view(world, p, 1.0)?;
+        }
+        Action::EndingsPage => {
+            // in memory only: the page shows one ending reached and two still hidden
+            world
+                .resource_mut::<crate::endings::EndingsRecord>()
+                .reach(crate::story::EVAC_BOAT_ID, 3.0 * 1440.0 + 600.0);
+            world.write_message(crate::game_flow::RestartGame);
         }
     }
     run.entered = true;
@@ -5273,6 +5313,29 @@ fn step(world: &mut World, run: &mut QaRun) -> Result<(), String> {
     if let Action::Wave5(scene) = stage.action {
         wave5::frame(world, scene, run.frame)?;
     }
+    if matches!(stage.action, Action::ActCard) {
+        // hold the card in its full-opacity stretch until the capture
+        let mut up = world.resource_mut::<crate::game_flow::ActCardUp>();
+        if up.act == Some(4) {
+            up.t = 2.0;
+        }
+    } else if !matches!(stage.action, Action::Depart) {
+        // Act cards belong to their own two captures. Stages that move the clock would otherwise pass a
+        // timeline report and draw a card over street, lighting and pixel evidence.
+        if world
+            .resource::<crate::game_flow::ActCardUp>()
+            .act
+            .is_some()
+        {
+            *world.resource_mut::<crate::game_flow::ActCardUp>() = default();
+        }
+        if !world.resource::<Campaign>().act_q.is_empty() {
+            world.resource_mut::<Campaign>().act_q.clear();
+        }
+    }
+    if matches!(stage.action, Action::EndingsPage) && flow_matches(world, ExpectedFlow::Title) {
+        world.write_message(TitleAction::Endings);
+    }
     if let Some(fixture) = run.lighting {
         // This is the only direct-light override. It lives in the native QA
         // plugin, runs after production lighting, and never changes power,
@@ -5745,6 +5808,39 @@ fn step(world: &mut World, run: &mut QaRun) -> Result<(), String> {
         run.report.assertions.push(format!(
             "PLA Heli v24.24: spawned Z-10 gunship overhead ({} spawned, {spotlights} city spotlights)",
             stats.spawned
+        ));
+    }
+    if matches!(stage.action, Action::Depart) {
+        // v24.47: the prologue capture waits for act 1's card, fully up above the opaque prologue screen
+        let up = world.resource::<crate::game_flow::ActCardUp>().clone();
+        if up.act != Some(1) || up.alpha() < 1.0 {
+            run.ready_frames = 0;
+            return Ok(());
+        }
+        run.report.assertions.push(
+            "v24.47 act card: act one (前兆) is drawn above the prologue screen at full opacity"
+                .into(),
+        );
+    }
+    if matches!(stage.action, Action::ActCard) {
+        let up = world.resource::<crate::game_flow::ActCardUp>().clone();
+        if up.act != Some(4) || up.alpha() < 1.0 {
+            return Err(format!("The act card is not fully up: {up:?}"));
+        }
+        run.report
+            .assertions
+            .push("v24.47 act card: act four (反攻) is drawn over play at full opacity".into());
+    }
+    if matches!(stage.action, Action::EndingsPage) {
+        let reached = world.resource::<crate::endings::EndingsRecord>().count();
+        if reached != 1 {
+            return Err(format!(
+                "The endings page fixture shows {reached} endings, not 1"
+            ));
+        }
+        run.report.assertions.push(format!(
+            "v24.47 endings page: back on the title, {reached} of {} endings reached, the others by their hints",
+            crate::story::ENDINGS.len()
         ));
     }
     if matches!(
@@ -6460,7 +6556,7 @@ mod exterior_tests {
                 .count(),
             6
         );
-        assert_eq!(STAGES.len(), 89);
+        assert_eq!(STAGES.len(), 91);
         eprintln!(
             "Lighting fixture lot={} player={:?} zoom={} selected={slots:?}",
             day.building, day.position, day.zoom

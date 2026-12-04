@@ -87,6 +87,7 @@ pub(super) fn refresh_copy(
     game: Res<GameState>,
     campaign: Res<Campaign>,
     shelter: Res<Shelter>,
+    endings: Option<Res<crate::endings::EndingsRecord>>,
     mut texts: Query<
         (
             &mut Text,
@@ -141,6 +142,14 @@ pub(super) fn refresh_copy(
             .map(|line| {
                 if detail.is_some() {
                     format!("{line}\n\n{}", shelter.ending_text(*lang))
+                } else if intro.is_some() && *ending != Ending::Death {
+                    // v24.47 `endingsLine`, under the ending's own line so the body keeps its height
+                    let reached = endings.as_ref().map_or(0, |e| e.count());
+                    let all = crate::story::ENDINGS.len();
+                    match *lang {
+                        Language::ZhTw => format!("{line}\n已達成的結局：{reached} / {all}"),
+                        Language::En => format!("{line}\nEndings reached: {reached} / {all}"),
+                    }
                 } else {
                     line
                 }
@@ -151,6 +160,23 @@ pub(super) fn refresh_copy(
             && text.0 != next
         {
             text.0 = next;
+        }
+    }
+}
+
+/// v24.47: while act 1's title card is up, the prologue's own lines fade out under it and come back after.
+pub(super) fn fade_prologue_copy(
+    flow: Res<State<GameFlow>>,
+    card: Option<Res<crate::game_flow::ActCardUp>>,
+    mut texts: Query<&mut TextColor, Or<(With<HeadingText>, With<IntroText>, With<DetailText>)>>,
+) {
+    if flow.get() != &GameFlow::Prologue {
+        return;
+    }
+    let alpha = 1.0 - card.map_or(0.0, |c| c.alpha());
+    for mut color in &mut texts {
+        if color.0.alpha() != alpha {
+            color.0.set_alpha(alpha);
         }
     }
 }

@@ -13,7 +13,7 @@ use crate::input::{ScreenRect, safe_insets};
 use crate::inventory::{Inventory, ItemKind, item};
 use crate::player::Player;
 use crate::save::{SaveGame, SaveStatus};
-use crate::story::TIMELINE;
+use crate::story::{STORY_LATE, TIMELINE};
 use crate::survival::{MoralChoice, Shelter, TRADE_ITEMS, TRADE_SPOTS, Upgrade, trade_at};
 use crate::worldplay::{
     InteractionHint, LootTake, MoralPrompt, PlayerNeeds, ScavengeSession, ScavengeState,
@@ -293,21 +293,29 @@ fn journal_rows(campaign: &Campaign, shelter: &Shelter, lang: Language) -> Vec<R
         "收音機與通報",
         "Radio and public notices",
     ))];
-    let mut received = false;
-    for line in TIMELINE
+    // the timeline's reports at their own minute, v24.47 act-4 ones at the minute they came in; latest first
+    let mut reports: Vec<(u32, &str, &str)> = TIMELINE
         .iter()
-        .rev()
         .filter(|line| campaign.fired.iter().any(|id| id == line.id))
-    {
-        received = true;
+        .map(|line| (line.minute, line.who, line.text))
+        .collect();
+    reports.extend(campaign.story_at.iter().filter_map(|(id, minute)| {
+        STORY_LATE
+            .iter()
+            .find(|event| event.id == id)
+            .map(|event| (*minute, event.who.unwrap_or_default(), event.text))
+    }));
+    reports.sort_by_key(|report| std::cmp::Reverse(report.0));
+    let received = !reports.is_empty();
+    for (minute, who, text) in reports {
         rows.push(Row::text(format!(
             "{} {} · {:02}:{:02} · {}\n{}",
             tr(lang, "第", "Day"),
-            line.minute / 1440 + 1,
-            line.minute / 60 % 24,
-            line.minute % 60,
-            line.who,
-            line.text
+            minute / 1440 + 1,
+            minute / 60 % 24,
+            minute % 60,
+            who,
+            text
         )));
     }
     if !received {
@@ -1811,7 +1819,12 @@ mod tests {
             ..default()
         };
         campaign.fired.push("a".to_owned());
+        campaign.fired.push("act4_five".to_owned());
+        campaign
+            .story_at
+            .push(("act4_five".to_owned(), 3 * 1440 + 615));
         let received = TIMELINE.iter().find(|line| line.id == "a").unwrap();
+        let late = STORY_LATE.iter().find(|e| e.id == "act4_five").unwrap();
         let future = TIMELINE.iter().find(|line| line.id == "e1").unwrap();
         let shelter = Shelter {
             log: vec!["Daily shelter entry".to_owned()],
@@ -1824,6 +1837,10 @@ mod tests {
             .join("\n");
         assert!(copy.contains(received.text));
         assert!(copy.contains("08:05"));
+        // an act-4 report shows at the minute it came in, above the earlier timeline report
+        let at = copy.find("Day 4 · 10:15").unwrap();
+        assert!(copy[at..].starts_with(&format!("Day 4 · 10:15 · {}", late.who.unwrap())));
+        assert!(copy.find(late.text).unwrap() < copy.find(received.text).unwrap());
         assert!(copy.contains("Daily shelter entry"));
         assert!(!copy.contains(future.text));
         let restored: Campaign =

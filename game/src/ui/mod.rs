@@ -15,6 +15,7 @@ pub(crate) mod settings;
 mod shelter;
 mod title;
 
+pub(crate) use layout::prologue_layout;
 pub(crate) use title::{TitleAction, TitleMenu, TitlePage};
 
 pub use shelter::{OpenPanel, PanelKind, UiModal};
@@ -108,6 +109,7 @@ impl Plugin for FlowUiPlugin {
                     screens::ensure_screens,
                     screens::restyle,
                     screens::refresh_copy,
+                    screens::fade_prologue_copy,
                     screens::prologue_clicks,
                     screens::death_clicks,
                     pause::drive_pause

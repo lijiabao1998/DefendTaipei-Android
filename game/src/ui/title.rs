@@ -22,6 +22,8 @@ pub(crate) enum TitlePage {
     Briefing,
     Controls,
     About,
+    /// v24.47 結局: the endings reached across games.
+    Endings,
 }
 
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -46,6 +48,7 @@ pub(crate) enum TitleAction {
     About,
     HelpNext,
     HelpPrevious,
+    Endings,
 }
 
 #[derive(Component)]
@@ -67,6 +70,7 @@ struct RenderKey {
     notice: String,
     error: Option<String>,
     day_hours: u8,
+    endings: crate::endings::EndingsRecord,
 }
 
 #[derive(Resource, Default)]
@@ -110,7 +114,7 @@ pub(super) fn pointer_actions(
             TitlePage::Survivor => TitleAction::Next,
             TitlePage::Briefing => TitleAction::Depart,
             TitlePage::Controls => TitleAction::HelpNext,
-            TitlePage::About => TitleAction::Back,
+            TitlePage::About | TitlePage::Endings => TitleAction::Back,
         });
     }
 }
@@ -124,6 +128,7 @@ fn hit_action(menu: TitleMenu, viewport: Vec2, point: Vec2) -> Option<TitleActio
             (layout.help, TitleAction::Help),
             (layout.settings, TitleAction::Settings),
             (layout.about, TitleAction::About),
+            (layout.endings, TitleAction::Endings),
             (layout.lang_zh, TitleAction::Language(Language::ZhTw)),
             (layout.lang_en, TitleAction::Language(Language::En)),
         ]
@@ -241,6 +246,11 @@ pub(super) fn apply_actions(
                 menu.page = TitlePage::About;
                 true
             }
+            TitleAction::Endings if menu.page == TitlePage::Home => {
+                menu.page = TitlePage::Endings;
+                println!("DTUI action=Endings");
+                true
+            }
             TitleAction::HelpNext if menu.page == TitlePage::Controls => {
                 if menu.help_page < 2 {
                     menu.help_page += 1;
@@ -282,6 +292,7 @@ pub(super) fn render(
     mut assets: ResMut<TitleAssets>,
     mut cache: ResMut<TitleCache>,
     preferences: Option<Res<crate::settings::GamePreferences>>,
+    endings: Option<Res<crate::endings::EndingsRecord>>,
     roots: Query<Entity, With<TitleRoot>>,
 ) {
     if flow.get() != &GameFlow::Title {
@@ -296,6 +307,7 @@ pub(super) fn render(
         notice: save.notice.clone(),
         error: save.error.clone(),
         day_hours: preferences.as_ref().map_or(1, |p| p.day_hours),
+        endings: endings.as_deref().cloned().unwrap_or_default(),
     };
     if cache.0.as_ref() == Some(&key) && !roots.is_empty() {
         return;
@@ -354,7 +366,9 @@ pub(super) fn render(
                 match menu.page {
                     TitlePage::Survivor => render_survivors(root, &key, &assets, &font),
                     TitlePage::Briefing => render_briefing(root, &key, &assets, &font),
-                    TitlePage::Controls | TitlePage::About => render_information(root, &key, &font),
+                    TitlePage::Controls | TitlePage::About | TitlePage::Endings => {
+                        render_information(root, &key, &font)
+                    }
                     TitlePage::Home => {}
                 }
             }
@@ -365,7 +379,19 @@ pub(super) fn render(
 fn render_home(root: &mut ChildSpawnerCommands, key: &RenderKey, font: &UiFont) {
     let l = home_layout(key.viewport);
     let lang = key.language;
-    text(root, l.eyebrow, "TAIPEI / WANHUA", 10.0, GOLD, font);
+    let eyebrow = if l.eyebrow.width() < 100.0 {
+        "WANHUA"
+    } else {
+        "TAIPEI / WANHUA"
+    };
+    text(root, l.eyebrow, eyebrow, 10.0, GOLD, font);
+    button(
+        root,
+        l.endings,
+        tr(lang, "結局", "Endings"),
+        ButtonStyle::Quiet,
+        font,
+    );
     languages(root, l.lang_zh, l.lang_en, lang, font);
     text(
         root,
@@ -499,6 +525,7 @@ fn render_header(root: &mut ChildSpawnerCommands, key: &RenderKey, font: &UiFont
         TitlePage::Survivor => tr(lang, "選擇你的倖存者", "Choose your survivor"),
         TitlePage::Briefing => tr(lang, "出發前確認", "Before you depart"),
         TitlePage::Controls => tr(lang, "在萬華生存", "Surviving Wanhua"),
+        TitlePage::Endings => tr(lang, "結局", "Endings"),
         _ => tr(lang, "關於保衛台北", "About Defend Taipei"),
     };
     text(root, l.heading, heading, l.heading_font, PAPER, font);
@@ -530,7 +557,26 @@ fn render_header(root: &mut ChildSpawnerCommands, key: &RenderKey, font: &UiFont
                 "03 / 03    SAVING YOUR JOURNEY",
             ),
         },
+        TitlePage::Endings => "",
         _ => "DEFEND TAIPEI / NATIVE EDITION",
+    };
+    let reached;
+    let stages = if key.menu.page == TitlePage::Endings {
+        reached = match lang {
+            Language::ZhTw => format!(
+                "已達成 {} / {}",
+                key.endings.count(),
+                crate::story::ENDINGS.len()
+            ),
+            Language::En => format!(
+                "REACHED {} / {}",
+                key.endings.count(),
+                crate::story::ENDINGS.len()
+            ),
+        };
+        reached.as_str()
+    } else {
+        stages
     };
     text(root, l.steps, stages, 11.0, GOLD, font);
     line(
@@ -997,7 +1043,11 @@ fn render_information(root: &mut ChildSpawnerCommands, key: &RenderKey, font: &U
         l.save_status.min.y - l.steps.max.y - 28.0,
     );
     panel(root, rect, INK, LINE);
-    let content = if key.menu.page == TitlePage::About {
+    let listed;
+    let content = if key.menu.page == TitlePage::Endings {
+        listed = endings_text(&key.endings, lang);
+        listed.as_str()
+    } else if key.menu.page == TitlePage::About {
         tr(
             lang,
             "保衛台北 / Defend Taipei\n\n一位普通人，在萬華活下去的故事。\n原作：DefendTaipei-Lab\n原生版本：Rust + Bevy\n\n地圖資料 © OpenStreetMap contributors（ODbL）\n字型：Noto Sans CJK TC（SIL OFL）\n錄音：Free Firearm Sound Library、rubberduck（CC0）\n\n本版可探索萬華核心街區，包含避難所、\n物資生存與存檔續玩。",
@@ -1091,6 +1141,29 @@ fn render_information(root: &mut ChildSpawnerCommands, key: &RenderKey, font: &U
         ButtonStyle::Primary,
         font,
     );
+}
+
+/// `endingsHtml`: a reached ending by name with its earliest day (and how many times), the others by their hint.
+fn endings_text(record: &crate::endings::EndingsRecord, lang: Language) -> String {
+    crate::story::ENDINGS
+        .iter()
+        .map(|ending| match record.get(ending.id) {
+            Some(got) => {
+                let name = tr(lang, ending.name.0, ending.name.1);
+                let when = match lang {
+                    Language::ZhTw if got.n > 1 => format!("第 {} 天達成（{} 次）", got.day, got.n),
+                    Language::ZhTw => format!("第 {} 天達成", got.day),
+                    Language::En if got.n > 1 => {
+                        format!("Reached on day {} ({} times)", got.day, got.n)
+                    }
+                    Language::En => format!("Reached on day {}", got.day),
+                };
+                format!("● {name}\n{when}")
+            }
+            None => format!("○ ？？？\n{}", tr(lang, ending.hint.0, ending.hint.1)),
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 fn identity(role: &Role, gender: Gender, lang: Language) -> String {

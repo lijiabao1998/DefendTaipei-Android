@@ -118,6 +118,8 @@ pub struct HomeLayout {
     pub settings: ScreenRect,
     pub notice: ScreenRect,
     pub footer: ScreenRect,
+    /// v24.47 結局: the endings reached so far. A chip beside the languages, so the menu buttons keep their places.
+    pub endings: ScreenRect,
     pub lang_zh: ScreenRect,
     pub lang_en: ScreenRect,
     pub title_font: f32,
@@ -158,6 +160,8 @@ pub fn home_layout(viewport: Vec2) -> HomeLayout {
     let lang_w = if portrait { 58.0 } else { 74.0 };
     let lang_en = ScreenRect::new(x + width - lang_w, top, lang_w, 32.0);
     let lang_zh = ScreenRect::new(lang_en.min.x - lang_w - 6.0, top, lang_w, 32.0);
+    let endings_w = if portrait { 64.0 } else { 80.0 };
+    let endings = ScreenRect::new(lang_zh.min.x - endings_w - 6.0, top, endings_w, 32.0);
     let hero_w = if portrait {
         width
     } else {
@@ -191,7 +195,7 @@ pub fn home_layout(viewport: Vec2) -> HomeLayout {
     );
     HomeLayout {
         frame: ScreenRect::new(x, top, width, bottom - top),
-        eyebrow: ScreenRect::new(x, top + 6.0, (width - lang_w * 2.0 - 18.0).max(1.0), 20.0),
+        eyebrow: ScreenRect::new(x, top + 6.0, (endings.min.x - x - 12.0).max(1.0), 20.0),
         heading,
         subtitle,
         intro,
@@ -203,6 +207,7 @@ pub fn home_layout(viewport: Vec2) -> HomeLayout {
         settings,
         notice,
         footer,
+        endings,
         lang_zh,
         lang_en,
         title_font,
@@ -486,7 +491,36 @@ mod tests {
                     );
                 }
             }
+            let chips = [layout.endings, layout.lang_zh, layout.lang_en];
+            for (index, rect) in chips.iter().enumerate() {
+                inside(*rect, viewport);
+                assert!(
+                    rect.height() >= 32.0 && rect.width() >= 58.0,
+                    "{viewport:?}"
+                );
+                for other in chips.iter().skip(index + 1) {
+                    assert!(!rect.intersects(*other), "{viewport:?}: {rect:?}");
+                }
+                for other in [
+                    layout.eyebrow,
+                    layout.heading,
+                    layout.subtitle,
+                    layout.continue_game,
+                    layout.new_game,
+                    layout.help,
+                    layout.settings,
+                    layout.about,
+                ] {
+                    assert!(
+                        !rect.intersects(other),
+                        "{viewport:?}: {rect:?} overlaps {other:?}"
+                    );
+                }
+            }
         }
+        // the emulator smoke taps Settings here; the endings chip must not move it
+        let phone = home_layout(Vec2::new(390.0, 844.0));
+        assert!(phone.settings.contains(Vec2::new(195.0, 730.0)));
     }
 
     #[test]

@@ -189,7 +189,7 @@ jobs:
           name: native-qa-workloads
           path: native-qa
 
-      - name: Verify all 89 screenshots and the continuous save flow
+      - name: Verify all 91 screenshots and the continuous save flow
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends python3-pil
@@ -199,7 +199,7 @@ jobs:
           import json
           report = json.load(open("native-qa/qa-report.json"))
           assert report["success"] and report["scope"] == "full_sharded", report
-          assert report["expected_captures"] == 89 and len(report["captures"]) == 89, report
+          assert report["expected_captures"] == 91 and len(report["captures"]) == 91, report
           exterior = [capture["exterior"] for capture in report["captures"] if "exterior" in capture]
           assert len(exterior) == 6, report
           assert {capture["scene"] for capture in exterior} == {"Townhouse", "Walkup", "Shophouse", "ServiceStair", "Rooftop", "Cutaway"}, report
