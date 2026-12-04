@@ -137,7 +137,8 @@ impl Plugin for HudPlugin {
                 update_hud
                     .in_set(HudSet)
                     .before(crate::vehicles::ui::update)
-                    .before(bevy::ui::UiSystems::Prepare),
+                    .before(bevy::ui::UiSystems::Prepare)
+                    .run_if(crate::boot::done),
             );
     }
 }
@@ -152,7 +153,7 @@ fn text_node(label: HudLabel, size: f32) -> impl Bundle {
         },
         Text::new(""),
         TextFont::from_font_size(FontSize::Px(size)),
-        TextColor(Color::srgb(0.91, 0.89, 0.82)),
+        TextColor(crate::ui::style::TEXT),
         TextLayout::new(Justify::Left, LineBreak::WordOrCharacter),
         Pickable::IGNORE,
     )
@@ -167,11 +168,10 @@ fn spawn_hud(mut commands: Commands) {
             Node {
                 position_type: PositionType::Absolute,
                 border: UiRect::all(px(1)),
-                border_radius: BorderRadius::all(px(6)),
+                border_radius: BorderRadius::all(px(crate::ui::style::RADIUS)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.047, 0.055, 0.063, 0.87)),
-            BorderColor::all(Color::srgba(0.42, 0.39, 0.28, 0.85)),
+            BackgroundColor(crate::ui::style::INK.with_alpha(0.84)),
             Pickable::IGNORE,
         ))
         .with_children(|parent| {
@@ -215,19 +215,18 @@ fn spawn_hud(mut commands: Commands) {
                 position_type: PositionType::Absolute,
                 padding: UiRect::axes(px(8), px(4)),
                 border: UiRect::left(px(3)),
-                border_radius: BorderRadius::all(px(4)),
+                border_radius: BorderRadius::all(px(crate::ui::style::RADIUS)),
                 overflow: Overflow::clip(),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.035, 0.045, 0.05, 0.90)),
-            BorderColor::all(Color::srgb(0.84, 0.68, 0.35)),
+            BackgroundColor(crate::ui::style::INK.with_alpha(0.88)),
             Pickable::IGNORE,
         ))
         .with_child((
             HintText,
             Text::new(""),
             TextFont::from_font_size(FontSize::Px(12.0)),
-            TextColor(Color::srgb(0.96, 0.88, 0.66)),
+            TextColor(crate::ui::style::TEXT),
             TextLayout::new(Justify::Left, LineBreak::WordOrCharacter),
             Pickable::IGNORE,
         ));
@@ -540,7 +539,7 @@ fn update_hud(
             HudLabel::Sectors => (
                 status.clone(),
                 ScreenRect::new(10.0, 26.0, width, 15.0),
-                Color::srgb(0.96, 0.78, 0.38),
+                crate::ui::style::DIM,
             ),
             HudLabel::Meter(index) => {
                 let title = match index {

@@ -903,10 +903,18 @@ struct TempleRoof;
 impl bevy::prelude::Plugin for TemplePlugin {
     fn build(&self, app: &mut bevy::prelude::App) {
         use bevy::prelude::*;
-        app.add_systems(Startup, spawn_temple)
-            // the map materials exist once Startup has run
-            .add_systems(PostStartup, spawn_banyans)
-            .add_systems(PostUpdate, lift_roof);
+        if app.world().contains_resource::<crate::boot::BootEnabled>() {
+            // the map materials exist once the Materials stage has run
+            app.add_systems(
+                crate::boot::BootStage::Temple,
+                (spawn_temple, spawn_banyans).chain(),
+            );
+        } else {
+            app.add_systems(Startup, spawn_temple)
+                // the map materials exist once Startup has run
+                .add_systems(PostStartup, spawn_banyans);
+        }
+        app.add_systems(PostUpdate, lift_roof.run_if(crate::boot::done));
     }
 }
 

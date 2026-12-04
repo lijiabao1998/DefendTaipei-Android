@@ -393,10 +393,15 @@ impl Plugin for WorldMapPlugin {
                 Update,
                 (close_for_panels, input).chain().in_set(MapInputSet),
             )
-            .add_systems(PostUpdate, discover.before(render::render))
             .add_systems(
                 PostUpdate,
-                render::render.before(bevy::ui::UiSystems::Prepare),
+                discover.before(render::render).run_if(crate::boot::done),
+            )
+            .add_systems(
+                PostUpdate,
+                render::render
+                    .before(bevy::ui::UiSystems::Prepare)
+                    .run_if(crate::boot::done),
             );
     }
 }

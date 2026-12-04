@@ -19,7 +19,6 @@ use super::{
 };
 
 const PAPER: Color = Color::srgb(0.91, 0.87, 0.77);
-const GOLD: Color = Color::srgb(0.82, 0.68, 0.40);
 const MUTED: Color = Color::srgb(0.68, 0.67, 0.60);
 const INK: Color = Color::srgb(0.08, 0.09, 0.085);
 
@@ -327,7 +326,7 @@ pub(super) fn render(
                 ),
                 status,
                 12.0,
-                GOLD,
+                MUTED,
                 &font,
                 false,
             );
@@ -889,28 +888,23 @@ fn button(
 ) {
     root.spawn((
         Node {
-            border: UiRect::all(px(1.0)),
-            border_radius: BorderRadius::all(px(4.0)),
+            border_radius: BorderRadius::all(px(crate::ui::style::RADIUS)),
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
             ..node(rect)
         },
+        // flat, like every other menu: the chosen tool in the signal red
         BackgroundColor(if selected {
-            GOLD
+            crate::ui::style::SIGNAL
         } else {
-            Color::srgba(0.12, 0.13, 0.12, 0.96)
-        }),
-        BorderColor::all(if selected {
-            GOLD
-        } else {
-            Color::srgb(0.37, 0.34, 0.27)
+            crate::ui::style::INK.with_alpha(0.92)
         }),
     ))
     .with_child((
         Text::new(value),
         TextFont::from_font_size(FontSize::Px(if rect.width() < 50.0 { 11.0 } else { 13.0 }))
             .with_font(font.0.clone()),
-        TextColor(if selected { INK } else { PAPER }),
+        TextColor(crate::ui::style::TEXT),
     ));
 }
 

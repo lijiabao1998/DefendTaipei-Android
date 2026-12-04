@@ -8,6 +8,7 @@ use bevy::{prelude::*, window::WindowMode};
 mod audio;
 #[cfg(not(target_os = "android"))]
 mod audio_qa;
+pub mod boot;
 mod camera;
 pub mod chunk;
 mod city;
@@ -59,6 +60,10 @@ pub fn run() {
     }
     // Early marker for CI / logcat grepping (before window / GPU init).
     println!("DTPERF boot starting");
+    // Plan the city on its own thread while the window opens and the loading
+    // screen draws (`boot`).
+    boot::mark_launch();
+    map::begin_world_build();
 
     let window = Window {
         title: "保衛台北 Defend Taipei".into(),
@@ -104,6 +109,8 @@ pub fn run() {
     };
     let mut app = App::new();
     app.add_plugins(plugins)
+        // first, so every game plugin sees `BootEnabled`
+        .add_plugins(boot::BootPlugin)
         .insert_resource(ClearColor(Color::srgb(0.08, 0.075, 0.07)))
         .insert_resource(GlobalAmbientLight {
             color: Color::srgb(0.81, 0.89, 1.0),
@@ -161,10 +168,15 @@ pub fn run() {
         ));
     #[cfg(not(target_os = "android"))]
     if qa_mode {
-        app.add_plugins((
-            bevy::app::ScheduleRunnerPlugin::run_loop(std::time::Duration::from_millis(16)),
-            qa::QaPlugin,
+        app.add_plugins(bevy::app::ScheduleRunnerPlugin::run_loop(
+            std::time::Duration::from_millis(16),
         ));
+        // pictures for the loading screen instead of the visual checks
+        if std::env::var_os("DEFEND_TAIPEI_QA_BACKDROPS").is_some() {
+            app.add_plugins(qa::BackdropPlugin);
+        } else {
+            app.add_plugins(qa::QaPlugin);
+        }
     }
     let exit = app.run();
     #[cfg(not(target_os = "android"))]

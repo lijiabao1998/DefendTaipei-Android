@@ -250,7 +250,8 @@ impl Plugin for GameFlowPlugin {
                 PostUpdate,
                 (sync_playing_banner, show_act_card)
                     .after(crate::hud::HudSet)
-                    .before(bevy::ui::UiSystems::Prepare),
+                    .before(bevy::ui::UiSystems::Prepare)
+                    .run_if(crate::boot::done),
             );
     }
 }

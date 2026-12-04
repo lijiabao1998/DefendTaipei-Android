@@ -126,7 +126,7 @@ pub(super) fn refresh_copy(
                 .to_owned(),
             ),
             GameFlow::Prologue if skip.is_some() => {
-                Some(tr(*lang, "跳過開場 ▶", "Skip intro ▶").to_owned())
+                Some(tr(*lang, "跳過開場", "Skip intro").to_owned())
             }
             GameFlow::GameOver(ending) => ending_line(
                 *ending,
@@ -279,9 +279,9 @@ fn spawn_overlay(
         prologue_layout(viewport)
     };
     let color = if ending {
-        Color::srgb(0.86, 0.22, 0.18)
+        super::style::SIGNAL
     } else {
-        Color::srgb(0.96, 0.82, 0.38)
+        super::style::TEXT
     };
     let spawn = |parent: &mut bevy::ecs::hierarchy::ChildSpawnerCommands| {
         parent.spawn(labeled(
@@ -303,7 +303,7 @@ fn spawn_overlay(
             layout.body,
             layout.body_font,
             font,
-            Color::srgb(0.95, 0.93, 0.86),
+            super::style::DIM,
         ));
         if ending {
             parent.spawn(choice_bg(
@@ -311,7 +311,7 @@ fn spawn_overlay(
                 layout.restart,
                 layout.body_font + 2.0,
                 font,
-                Color::srgb(0.55, 0.12, 0.1),
+                super::style::SIGNAL,
             ));
         } else {
             parent.spawn(choice(
@@ -451,13 +451,7 @@ fn labeled(
 }
 
 fn choice(marker: impl Component, rect: ScreenRect, size: f32, font: &UiFont) -> impl Bundle {
-    choice_bg(
-        marker,
-        rect,
-        size,
-        font,
-        Color::srgba(0.16, 0.13, 0.1, 0.92),
-    )
+    choice_bg(marker, rect, size, font, super::style::RAISED)
 }
 
 fn choice_bg(
@@ -471,10 +465,9 @@ fn choice_bg(
         marker,
         placed(rect),
         BackgroundColor(background),
-        BorderColor::all(Color::srgba(0.85, 0.7, 0.4, 0.45)),
         Text::new(""),
         TextFont::from_font_size(FontSize::Px(size)).with_font(font.0.clone()),
-        TextColor(Color::srgb(0.98, 0.94, 0.9)),
+        TextColor(super::style::TEXT),
         TextLayout::justify(Justify::Center),
     )
 }
@@ -489,7 +482,7 @@ fn placed(rect: ScreenRect) -> Node {
         justify_content: JustifyContent::Center,
         align_items: AlignItems::Center,
         border: UiRect::all(px(1.0)),
-        border_radius: BorderRadius::all(px(8.0)),
+        border_radius: BorderRadius::all(px(super::style::RADIUS)),
         ..default()
     }
 }
@@ -504,7 +497,7 @@ fn dimmer() -> impl Bundle {
             height: percent(100.0),
             ..default()
         },
-        BackgroundColor(Color::srgb(0.04, 0.03, 0.025)),
+        BackgroundColor(super::style::INK),
         Pickable {
             should_block_lower: true,
             is_hoverable: true,

@@ -25,8 +25,11 @@ use bevy::{
 };
 use serde::Serialize;
 
+mod backdrops;
 mod wave5;
 mod wave5_exterior;
+
+pub use backdrops::BackdropPlugin;
 
 use crate::camera::{CameraZoom, GameCamera};
 use crate::game_flow::{Campaign, GameFlow, SkipPrologue};
@@ -1312,7 +1315,12 @@ impl Plugin for QaPlugin {
                 },
                 finished: false,
             })
-            .add_systems(Last, drive.after(crate::save::service_requests));
+            .add_systems(
+                Last,
+                drive
+                    .after(crate::save::service_requests)
+                    .run_if(crate::boot::done),
+            );
     }
 }
 
@@ -5444,7 +5452,13 @@ fn step(world: &mut World, run: &mut QaRun) -> Result<(), String> {
             world.resource::<State<GameFlow>>().get()
         ));
     }
-    if run.waiting_capture || run.frame < SETTLE_FRAMES || !flow_matches(world, stage.flow) {
+    if run.waiting_capture
+        || run.frame < SETTLE_FRAMES
+        || !flow_matches(world, stage.flow)
+        || world
+            .get_resource::<crate::ui::loading::LoadingScreen>()
+            .is_some_and(|screen| screen.visible())
+    {
         return Ok(());
     }
     if let Some(error) = &world.resource::<SaveStatus>().error {
@@ -6370,11 +6384,11 @@ fn capture_finished(
             if !probes
                 .panel
                 .iter()
-                .all(|point| matches(*point, [15, 19, 18], 2))
+                .all(|point| matches(*point, [12, 13, 15], 2))
                 || !probes
                     .selected_border
                     .iter()
-                    .all(|point| matches(*point, [209, 173, 102], 8))
+                    .all(|point| matches(*point, [204, 51, 41], 8))
             {
                 return Err(format!(
                     "{}: captured pixels do not contain the opaque settings panel and selected control border",
