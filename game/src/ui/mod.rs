@@ -130,7 +130,9 @@ impl Plugin for FlowUiPlugin {
             app.init_resource::<loading::LoadingScreen>()
                 .add_systems(
                     crate::boot::BootStartup,
-                    loading::spawn.after(crate::i18n::load_font),
+                    loading::spawn
+                        .after(crate::i18n::load_font)
+                        .after(crate::settings::LoadSettings),
                 )
                 .add_systems(
                     PostUpdate,

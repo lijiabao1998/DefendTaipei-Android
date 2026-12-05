@@ -107,9 +107,24 @@ struct SaveState {
     settled: f32,
 }
 
+/// Reads the stored preferences; anything that shows them on the first
+/// frames orders itself after this.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct LoadSettings;
+
 pub struct SettingsPlugin;
 impl Plugin for SettingsPlugin {
     fn build(&self, app: &mut App) {
+        use bevy::ecs::schedule::ScheduleLabel;
+        // With the boot screen, `Startup` waits for the world while `Last` runs
+        // from the first frame: read the stored preferences before anything can
+        // write the defaults over them, and before the loading screen picks
+        // its language.
+        let first = if app.world().contains_resource::<crate::boot::BootEnabled>() {
+            crate::boot::BootStartup.intern()
+        } else {
+            Startup.intern()
+        };
         app.init_resource::<AudioSettings>()
             .init_resource::<GamePreferences>()
             .init_resource::<PerformancePreferences>()
@@ -121,7 +136,7 @@ impl Plugin for SettingsPlugin {
             .add_message::<FlushSettings>()
             .add_message::<WindowFocused>()
             .add_message::<AppLifecycle>()
-            .add_systems(Startup, load_settings)
+            .add_systems(first, load_settings.in_set(LoadSettings))
             .add_systems(Last, persist_settings);
     }
 }
@@ -182,6 +197,10 @@ fn persist_settings(
     focus.clear();
     exits.clear();
     lifecycle.clear();
+    // Nothing is written until the stored preferences have been read.
+    if state.written.is_none() {
+        return;
+    }
     let current = StoredSettings::current(&audio, &preferences, *language, &performance, &controls);
     if state.observed.as_ref() != Some(&current) {
         state.observed = Some(current.clone());
@@ -423,6 +442,40 @@ mod tests {
         assert_eq!(read_settings(&dir.path()).unwrap(), Some(value));
         assert_eq!(fs::read(game).unwrap(), b"existing run untouched");
         assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 2);
+    }
+    #[test]
+    fn frames_before_the_boot_reads_preferences_do_not_write_defaults_over_them() {
+        // The game holds `Startup` until the world is built while `Last` runs
+        // every frame; Android CI caught the defaults overwriting the file.
+        let dir = Temp::new();
+        fs::create_dir_all(&dir.0).unwrap();
+        let mut value = StoredSettings {
+            day_hours: 4,
+            language: "en".into(),
+            ..default()
+        };
+        value.audio.muted = true;
+        write_settings(&dir.path(), &value).unwrap();
+        let before = fs::read(dir.path()).unwrap();
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(crate::boot::BootEnabled)
+            .init_schedule(crate::boot::BootStartup)
+            .add_plugins(SettingsPlugin)
+            .insert_resource(SettingsLocation(Some(dir.path())));
+        // No boot plugin here, so `BootStartup` has not run: the boot is still
+        // building the world. A forced flush must not write the defaults.
+        app.update();
+        app.world_mut().write_message(FlushSettings);
+        app.update();
+        assert_eq!(fs::read(dir.path()).unwrap(), before);
+        app.world_mut().run_schedule(crate::boot::BootStartup);
+        assert_eq!(*app.world().resource::<Language>(), Language::En);
+        assert_eq!(app.world().resource::<GamePreferences>().day_hours, 4);
+        assert!(app.world().resource::<AudioSettings>().muted);
+        app.world_mut().write_message(FlushSettings);
+        app.update();
+        assert_eq!(read_settings(&dir.path()).unwrap(), Some(value));
     }
     #[test]
     fn version_one_without_performance_loads_defaults_without_rewriting_other_preferences() {
