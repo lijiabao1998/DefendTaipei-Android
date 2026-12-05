@@ -25,7 +25,7 @@ use crate::i18n::{Language, tr};
 use crate::inventory::Inventory;
 use crate::player::{MoveInput, Player};
 use crate::roles::{Gender, ROLES, SelectedRole};
-use crate::story::{PRO_NEWS, WANHUA_DISTRICTS};
+use crate::story::{PRO_NEWS, STORY_LATE, STORY_PROLOGUE, WANHUA_DISTRICTS};
 use crate::survival::{DawnTracker, Shelter, ShelterEnvironment};
 use crate::worldmap::MapProgress;
 use crate::worldplay::{PlayerNeeds, ScavengeState};
@@ -223,6 +223,21 @@ impl SaveFile {
                 .any(|name| !WANHUA_DISTRICTS.contains(&name.as_str()))
             || campaign.fired.len() > 1000
             || !unique_strings(&campaign.fired, 128)
+            || campaign.act1_i > STORY_PROLOGUE.len()
+            || campaign.story_at.len() > STORY_LATE.len()
+            || !unique_strings(
+                &campaign
+                    .story_at
+                    .iter()
+                    .map(|(id, _)| id.clone())
+                    .collect::<Vec<_>>(),
+                128,
+            )
+            || campaign.story_at.iter().any(|(id, minute)| {
+                !STORY_LATE.iter().any(|event| event.id == id)
+                    || !campaign.fired.contains(id)
+                    || f64::from(*minute) > f64::from(campaign.game_min) + 1.0
+            })
         {
             return Err(SaveError::Invalid("Invalid campaign progress"));
         }
@@ -478,7 +493,12 @@ impl Plugin for SavePlugin {
             .add_systems(OnEnter(GameFlow::GameOver(Ending::Death)), clear_slot)
             // Capture after every gameplay system, including that frame's dawn,
             // inventory actions and damage. Load before the next state transition.
-            .add_systems(Last, (collect_requests, service_requests).chain());
+            .add_systems(
+                Last,
+                (collect_requests, service_requests)
+                    .chain()
+                    .run_if(crate::boot::done),
+            );
     }
 }
 
@@ -674,6 +694,8 @@ fn restore(world: &mut World, mut save: SaveFile) -> Result<(), SaveError> {
     // or accelerated controls after reopening the game.
     save.campaign.speed = 1;
     save.campaign.sleeping = false;
+    // v24.47 `storyQuiet`: act-4 reports already due are recorded, not all played at once
+    save.campaign.quiet = true;
     world.insert_resource(save.campaign);
     world.insert_resource(save.inventory);
     world.insert_resource(save.shelter);

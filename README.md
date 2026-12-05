@@ -1,6 +1,6 @@
 # DefendTaipei-Android · 保衛台北
 
-A native **Rust + Bevy 0.20.1** port of [Defend Taipei](https://github.com/lijiabao1998/defendtaipei). Desktop and Android run the same game crate. The source reference is Web **v24.42.0**, pinned to [`b9b0a27`](https://github.com/lijiabao1998/defendtaipei/tree/b9b0a2736642b37dd45925a4719dfef08b8f36b4).
+A native **Rust + Bevy 0.20.1** port of [Defend Taipei](https://github.com/lijiabao1998/defendtaipei). Desktop and Android run the same game crate. The source reference is Web **v24.42.0**, pinned to [`b9b0a27`](https://github.com/lijiabao1998/defendtaipei/tree/b9b0a2736642b37dd45925a4719dfef08b8f36b4). The story (four acts, act title cards and the endings reached across games) follows Web **v24.47.0** ([`843446d`](https://github.com/lijiabao1998/defendtaipei/tree/843446d8ec3c21ba664994a8fe1465ea7a34ebda)); see [STORY-PARITY.md](docs/STORY-PARITY.md).
 
 ## Current playable scope
 

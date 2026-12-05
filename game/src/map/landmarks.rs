@@ -1011,8 +1011,9 @@ pub struct LandmarkPlugin;
 
 impl Plugin for LandmarkPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn_landmarks)
-            .add_systems(PostUpdate, cut_landmarks);
+        let stage = crate::boot::stage(app, crate::boot::BootStage::Landmarks);
+        app.add_systems(stage, spawn_landmarks)
+            .add_systems(PostUpdate, cut_landmarks.run_if(crate::boot::done));
     }
 }
 

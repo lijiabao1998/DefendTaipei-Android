@@ -1,5 +1,8 @@
 //! Native title and departure flow, following the Web game's separate menu,
 //! survivor cards and final departure review. Only Depart creates a new run.
+//!
+//! The menus stand on a frame of the game itself (`backdrop::TITLE`) under a
+//! dark wash, in the look of [`super::style`].
 
 use bevy::{prelude::*, window::PrimaryWindow};
 
@@ -11,7 +14,12 @@ use crate::inventory::item;
 use crate::roles::{Gender, ROLES, Role, SelectedRole};
 use crate::save::{ContinueGame, SaveStatus};
 
+use super::backdrop::{BACKDROPS, BackdropImages, TITLE};
 use super::layout::{brief_layout, home_layout, title_layout};
+use super::style::{
+    CHOSEN, DIM, INK, OFF, QUIET, RADIUS, RAISED, RULE, SHEET, SIGNAL, SUNK, TEXT, button_font,
+    cover_rect,
+};
 use super::{ConsumedPresses, StateScoped, portrait};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -22,6 +30,8 @@ pub(crate) enum TitlePage {
     Briefing,
     Controls,
     About,
+    /// v24.47 結局: the endings reached across games.
+    Endings,
 }
 
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -46,6 +56,7 @@ pub(crate) enum TitleAction {
     About,
     HelpNext,
     HelpPrevious,
+    Endings,
 }
 
 #[derive(Component)]
@@ -54,7 +65,8 @@ pub(super) struct TitleRoot;
 #[derive(Resource, Default)]
 pub(super) struct TitleAssets {
     portraits: Vec<(usize, Gender, Handle<Image>)>,
-    plan: Option<Handle<Image>>,
+    /// The picture behind the menus and its size in pixels.
+    backdrop: Option<(Handle<Image>, Vec2)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -67,17 +79,11 @@ struct RenderKey {
     notice: String,
     error: Option<String>,
     day_hours: u8,
+    endings: crate::endings::EndingsRecord,
 }
 
 #[derive(Resource, Default)]
 pub(super) struct TitleCache(Option<RenderKey>);
-
-const INK: Color = Color::srgb(0.075, 0.08, 0.075);
-const PANEL: Color = Color::srgb(0.105, 0.108, 0.097);
-const PAPER: Color = Color::srgb(0.94, 0.91, 0.82);
-const MUTED: Color = Color::srgb(0.66, 0.66, 0.6);
-const GOLD: Color = Color::srgb(0.82, 0.68, 0.40);
-const LINE: Color = Color::srgb(0.34, 0.31, 0.24);
 
 pub(super) fn reset(mut menu: ResMut<TitleMenu>, mut cache: ResMut<TitleCache>) {
     *menu = TitleMenu::default();
@@ -110,7 +116,7 @@ pub(super) fn pointer_actions(
             TitlePage::Survivor => TitleAction::Next,
             TitlePage::Briefing => TitleAction::Depart,
             TitlePage::Controls => TitleAction::HelpNext,
-            TitlePage::About => TitleAction::Back,
+            TitlePage::About | TitlePage::Endings => TitleAction::Back,
         });
     }
 }
@@ -124,6 +130,7 @@ fn hit_action(menu: TitleMenu, viewport: Vec2, point: Vec2) -> Option<TitleActio
             (layout.help, TitleAction::Help),
             (layout.settings, TitleAction::Settings),
             (layout.about, TitleAction::About),
+            (layout.endings, TitleAction::Endings),
             (layout.lang_zh, TitleAction::Language(Language::ZhTw)),
             (layout.lang_en, TitleAction::Language(Language::En)),
         ]
@@ -241,6 +248,11 @@ pub(super) fn apply_actions(
                 menu.page = TitlePage::About;
                 true
             }
+            TitleAction::Endings if menu.page == TitlePage::Home => {
+                menu.page = TitlePage::Endings;
+                println!("DTUI action=Endings");
+                true
+            }
             TitleAction::HelpNext if menu.page == TitlePage::Controls => {
                 if menu.help_page < 2 {
                     menu.help_page += 1;
@@ -280,8 +292,10 @@ pub(super) fn render(
     font: Res<UiFont>,
     mut images: Option<ResMut<Assets<Image>>>,
     mut assets: ResMut<TitleAssets>,
+    mut pictures: ResMut<BackdropImages>,
     mut cache: ResMut<TitleCache>,
     preferences: Option<Res<crate::settings::GamePreferences>>,
+    endings: Option<Res<crate::endings::EndingsRecord>>,
     roots: Query<Entity, With<TitleRoot>>,
 ) {
     if flow.get() != &GameFlow::Title {
@@ -296,6 +310,7 @@ pub(super) fn render(
         notice: save.notice.clone(),
         error: save.error.clone(),
         day_hours: preferences.as_ref().map_or(1, |p| p.day_hours),
+        endings: endings.as_deref().cloned().unwrap_or_default(),
     };
     if cache.0.as_ref() == Some(&key) && !roots.is_empty() {
         return;
@@ -304,8 +319,8 @@ pub(super) fn render(
         commands.entity(root).despawn();
     }
     if let Some(images) = images.as_deref_mut() {
-        if assets.plan.is_none() {
-            assets.plan = Some(images.add(city_plan()));
+        if assets.backdrop.is_none() {
+            assets.backdrop = super::backdrop::image(images, &mut pictures, TITLE);
         }
         if matches!(menu.page, TitlePage::Survivor | TitlePage::Briefing) {
             for (index, role) in ROLES.iter().enumerate() {
@@ -341,12 +356,7 @@ pub(super) fn render(
             },
         ))
         .with_children(|root| {
-            if let Some(plan) = &assets.plan {
-                root.spawn((
-                    node(ScreenRect::new(0.0, 0.0, key.viewport.x, key.viewport.y)),
-                    ImageNode::new(plan.clone()).with_mode(NodeImageMode::Stretch),
-                ));
-            }
+            backdrop(root, &key, &assets);
             if menu.page == TitlePage::Home {
                 render_home(root, &key, &font);
             } else {
@@ -354,7 +364,9 @@ pub(super) fn render(
                 match menu.page {
                     TitlePage::Survivor => render_survivors(root, &key, &assets, &font),
                     TitlePage::Briefing => render_briefing(root, &key, &assets, &font),
-                    TitlePage::Controls | TitlePage::About => render_information(root, &key, &font),
+                    TitlePage::Controls | TitlePage::About | TitlePage::Endings => {
+                        render_information(root, &key, &font)
+                    }
                     TitlePage::Home => {}
                 }
             }
@@ -365,7 +377,13 @@ pub(super) fn render(
 fn render_home(root: &mut ChildSpawnerCommands, key: &RenderKey, font: &UiFont) {
     let l = home_layout(key.viewport);
     let lang = key.language;
-    text(root, l.eyebrow, "TAIPEI / WANHUA", 10.0, GOLD, font);
+    button(
+        root,
+        l.endings,
+        tr(lang, "結局", "Endings"),
+        ButtonStyle::Quiet,
+        font,
+    );
     languages(root, l.lang_zh, l.lang_en, lang, font);
     text(
         root,
@@ -376,52 +394,52 @@ fn render_home(root: &mut ChildSpawnerCommands, key: &RenderKey, font: &UiFont) 
         } else {
             l.title_font
         },
-        PAPER,
+        TEXT,
         font,
     );
-    text(
+    stamp(
         root,
-        l.subtitle,
-        tr(lang, "萬華淪陷區 · 城市生存", "WANHUA UNDER SIEGE"),
-        13.0,
-        GOLD,
+        l.subtitle.min,
+        tr(lang, "萬華淪陷區", "Wanhua, occupied"),
         font,
     );
-    line(
-        root,
-        ScreenRect::new(l.subtitle.min.x, l.subtitle.max.y + 8.0, 56.0, 2.0),
-        GOLD,
-    );
+    // the Web title's own words
     text(
         root,
         l.intro,
         tr(
             lang,
-            "登陸三天後，台北淪陷。\n燈還亮著，水還有。\n你要帶著什麼，撐過下一個早晨？",
-            "Three days after the landings, Taipei fell.\nThe lights are still on. Water still runs.\nWhat will get you through tomorrow?",
+            "解放軍登陸三天後，台北淪陷。萬華的燈還亮著、水還有——但電力公司與自來水處已被接管。\n趁還有水電時囤貨，撐過斷電、斷水的日子。",
+            "Three days after the landings, Taipei fell. Wanhua still has light and water, but the utilities are in enemy hands.\nStock up before the blackout.",
         ),
         l.body_font,
-        PAPER,
+        TEXT,
         font,
     );
+    let compact = key.viewport.y < 700.0;
     text(
         root,
         l.facts,
-        tr(
-            lang,
-            "搜刮物資 / 守住避難所 / 活著離開",
-            "SCAVENGE / SHELTER / SURVIVE",
-        ),
-        if key.viewport.y < 700.0 { 10.0 } else { 12.0 },
-        MUTED,
+        if compact {
+            tr(lang, "死亡即永久結束。", "Death is permanent.")
+        } else {
+            tr(
+                lang,
+                "搜刮物資、避開巡邏，一區一區把佔領軍趕出去。死亡即永久結束。",
+                "Scavenge, avoid patrols, drive the occupiers out district by district. Death is permanent.",
+            )
+        },
+        if compact { 11.0 } else { 13.0 },
+        DIM,
         font,
     );
+    // the way back into a saved run comes first when there is one
     button(
         root,
         l.continue_game,
         tr(lang, "繼續遊戲", "Continue"),
         if key.available {
-            ButtonStyle::Continue
+            ButtonStyle::Primary
         } else {
             ButtonStyle::Disabled
         },
@@ -430,8 +448,12 @@ fn render_home(root: &mut ChildSpawnerCommands, key: &RenderKey, font: &UiFont) 
     button(
         root,
         l.new_game,
-        tr(lang, "新遊戲  →", "New game  →"),
-        ButtonStyle::Primary,
+        tr(lang, "新遊戲", "New game"),
+        if key.available {
+            ButtonStyle::Strong
+        } else {
+            ButtonStyle::Primary
+        },
         font,
     );
     button(
@@ -472,13 +494,17 @@ fn render_home(root: &mut ChildSpawnerCommands, key: &RenderKey, font: &UiFont) 
             )
         }
     });
-    text(root, l.notice, notice, 11.0, MUTED, font);
+    text(root, l.notice, notice, 11.0, DIM, font);
     text(
         root,
         l.footer,
-        "DEFEND TAIPEI   /   WANHUA",
-        9.0,
-        MUTED,
+        tr(
+            lang,
+            "虛構作品，人物與部隊番號皆為虛構。",
+            "A work of fiction. All people and units are invented.",
+        ),
+        10.0,
+        OFF,
         font,
     );
 }
@@ -486,57 +512,53 @@ fn render_home(root: &mut ChildSpawnerCommands, key: &RenderKey, font: &UiFont) 
 fn render_header(root: &mut ChildSpawnerCommands, key: &RenderKey, font: &UiFont) {
     let l = title_layout(key.viewport);
     let lang = key.language;
-    text(
-        root,
-        ScreenRect::new(l.frame.min.x, l.frame.min.y + 5.0, 150.0, 22.0),
-        tr(lang, "保衛台北 / 萬華", "DEFEND TAIPEI"),
-        11.0,
-        GOLD,
-        font,
-    );
     languages(root, l.lang_zh, l.lang_en, lang, font);
     let heading = match key.menu.page {
         TitlePage::Survivor => tr(lang, "選擇你的倖存者", "Choose your survivor"),
         TitlePage::Briefing => tr(lang, "出發前確認", "Before you depart"),
         TitlePage::Controls => tr(lang, "在萬華生存", "Surviving Wanhua"),
+        TitlePage::Endings => tr(lang, "結局", "Endings"),
         _ => tr(lang, "關於保衛台北", "About Defend Taipei"),
     };
-    text(root, l.heading, heading, l.heading_font, PAPER, font);
+    text(root, l.heading, heading, l.heading_font, TEXT, font);
     let stages = match key.menu.page {
-        TitlePage::Survivor => tr(
-            lang,
-            "01  選擇角色     /     02  出發資訊",
-            "01  SURVIVOR     /     02  DEPARTURE",
-        ),
-        TitlePage::Briefing => tr(
-            lang,
-            "01  選擇角色     /     02  出發資訊",
-            "01  SURVIVOR     /     02  DEPARTURE",
-        ),
+        TitlePage::Survivor => tr(lang, "第 1 步，共 2 步", "Step 1 of 2"),
+        TitlePage::Briefing => tr(lang, "第 2 步，共 2 步", "Step 2 of 2"),
         TitlePage::Controls => match key.menu.help_page {
-            0 => tr(
-                lang,
-                "01 / 03    移動與戰鬥",
-                "01 / 03    MOVEMENT & COMBAT",
-            ),
+            0 => tr(lang, "移動與戰鬥　1／3", "Moving and fighting · 1 of 3"),
             1 => tr(
                 lang,
-                "02 / 03    搜刮與生存",
-                "02 / 03    SCAVENGING & SURVIVAL",
+                "搜刮與生存　2／3",
+                "Scavenging and surviving · 2 of 3",
             ),
-            _ => tr(
-                lang,
-                "03 / 03    儲存與續玩",
-                "03 / 03    SAVING YOUR JOURNEY",
-            ),
+            _ => tr(lang, "儲存與續玩　3／3", "Saving and returning · 3 of 3"),
         },
-        _ => "DEFEND TAIPEI / NATIVE EDITION",
+        TitlePage::Endings => "",
+        _ => tr(lang, "原生版", "Native edition"),
     };
-    text(root, l.steps, stages, 11.0, GOLD, font);
+    let reached;
+    let stages = if key.menu.page == TitlePage::Endings {
+        reached = match lang {
+            Language::ZhTw => format!(
+                "已達成 {} / {}",
+                key.endings.count(),
+                crate::story::ENDINGS.len()
+            ),
+            Language::En => format!(
+                "Reached {} of {}",
+                key.endings.count(),
+                crate::story::ENDINGS.len()
+            ),
+        };
+        reached.as_str()
+    } else {
+        stages
+    };
+    text(root, l.steps, stages, 12.0, DIM, font);
     line(
         root,
         ScreenRect::new(l.steps.min.x, l.steps.max.y + 5.0, l.steps.width(), 1.0),
-        LINE,
+        RULE,
     );
 }
 
@@ -573,16 +595,7 @@ fn render_survivors(
     for (index, rect) in l.roles.iter().copied().enumerate() {
         let role = &ROLES[index];
         let selected = key.selected.id == role.id;
-        panel(
-            root,
-            rect,
-            if selected {
-                Color::srgb(0.24, 0.21, 0.14)
-            } else {
-                PANEL
-            },
-            if selected { GOLD } else { LINE },
-        );
+        panel(root, rect, if selected { CHOSEN } else { QUIET });
         let tall = rect.height() >= 96.0;
         let thumb_h = if tall {
             (rect.height() - 45.0).min(140.0)
@@ -612,7 +625,7 @@ fn render_survivors(
                 ),
                 role.given(key.selected.gender, lang),
                 14.0,
-                PAPER,
+                TEXT,
                 font,
             );
             text_center(
@@ -625,7 +638,7 @@ fn render_survivors(
                 ),
                 role_short(role, lang),
                 11.0,
-                if selected { GOLD } else { MUTED },
+                if selected { TEXT } else { DIM },
                 font,
             );
         } else {
@@ -640,15 +653,15 @@ fn render_survivors(
                     role_short(role, lang)
                 ),
                 if tw < 65.0 { 10.0 } else { 11.0 },
-                PAPER,
+                TEXT,
                 font,
             );
         }
         if selected {
             line(
                 root,
-                ScreenRect::new(rect.min.x + 1.0, rect.min.y + 1.0, 3.0, rect.height() - 2.0),
-                GOLD,
+                ScreenRect::new(rect.min.x, rect.max.y - 3.0, rect.width(), 3.0),
+                SIGNAL,
             );
         }
     }
@@ -656,14 +669,14 @@ fn render_survivors(
     button(
         root,
         l.back,
-        tr(lang, "← 返回", "← Back"),
+        tr(lang, "返回", "Back"),
         ButtonStyle::Quiet,
         font,
     );
     button(
         root,
         l.start,
-        tr(lang, "下一步  →", "Next  →"),
+        tr(lang, "下一步", "Next"),
         ButtonStyle::Primary,
         font,
     );
@@ -675,8 +688,8 @@ fn render_survivors(
             "出發前可以返回，現有存檔會保留。",
             "Your current save is kept until you depart.",
         ),
-        10.0,
-        MUTED,
+        11.0,
+        DIM,
         font,
     );
 }
@@ -690,7 +703,7 @@ fn profile(
 ) {
     let role = key.selected.role();
     let lang = key.language;
-    panel(root, rect, INK, LINE);
+    panel(root, rect, SHEET);
     let x = rect.min.x + 12.0;
     let width = rect.width() - 24.0;
     let mut y = rect.min.y + 8.0;
@@ -698,9 +711,9 @@ fn profile(
         text(
             root,
             ScreenRect::new(x, y, width, 16.0),
-            tr(lang, "角色檔案", "SURVIVOR PROFILE"),
-            10.0,
-            GOLD,
+            tr(lang, "角色檔案", "Profile"),
+            11.0,
+            DIM,
             font,
         );
         y += 22.0;
@@ -718,7 +731,7 @@ fn profile(
             ScreenRect::new(x, y, width, 56.0),
             native_description(role, lang),
             12.0,
-            MUTED,
+            DIM,
             font,
         );
         y += 62.0;
@@ -728,7 +741,7 @@ fn profile(
         ScreenRect::new(x, y, width, 24.0),
         &identity(role, key.selected.gender, lang),
         if width < 220.0 { 12.0 } else { 14.0 },
-        PAPER,
+        TEXT,
         font,
     );
     y += 27.0;
@@ -738,7 +751,7 @@ fn profile(
         ScreenRect::new(x, y, width, trait_h),
         survivor_trait(role, lang),
         11.0,
-        GOLD,
+        TEXT,
         font,
     );
     y += trait_h + 4.0;
@@ -748,7 +761,7 @@ fn profile(
             ScreenRect::new(x, y, width, 32.0),
             native_description(role, lang),
             11.0,
-            MUTED,
+            DIM,
             font,
         );
         y += 35.0;
@@ -758,11 +771,11 @@ fn profile(
         ScreenRect::new(x, y, width, (rect.max.y - y - 6.0).max(16.0)),
         &format!(
             "{} {}",
-            tr(lang, "物資：", "KIT:"),
+            tr(lang, "物資：", "Kit:"),
             supplies(role, lang, " · ")
         ),
-        10.0,
-        MUTED,
+        11.0,
+        DIM,
         font,
     );
 }
@@ -851,7 +864,7 @@ fn render_briefing(
     let lang = key.language;
     let role = key.selected.role();
     let index = ROLES.iter().position(|r| r.id == role.id).unwrap_or(0);
-    panel(root, l.identity, PANEL, LINE);
+    panel(root, l.identity, SHEET);
     let portrait_h = (l.identity.height() - 18.0).min(190.0);
     let portrait_w = portrait_h * 160.0 / 208.0;
     portrait_node(
@@ -871,9 +884,9 @@ fn render_briefing(
     text(
         root,
         ScreenRect::new(x, l.identity.min.y + 14.0, width, 16.0),
-        tr(lang, "你的倖存者", "YOUR SURVIVOR"),
-        10.0,
-        GOLD,
+        tr(lang, "你的倖存者", "Your survivor"),
+        11.0,
+        DIM,
         font,
     );
     text(
@@ -885,7 +898,7 @@ fn render_briefing(
             role_short(role, lang)
         ),
         if title.compact { 17.0 } else { 22.0 },
-        PAPER,
+        TEXT,
         font,
     );
     if l.identity.height() >= 150.0 {
@@ -903,11 +916,11 @@ fn render_briefing(
                 tr(lang, "萬華 · 城市生存", "Wanhua · Survival")
             ),
             12.0,
-            MUTED,
+            DIM,
             font,
         );
     }
-    panel(root, l.supplies, INK, LINE);
+    panel(root, l.supplies, SHEET);
     let r = l.supplies;
     let x = r.min.x + 14.0;
     let width = r.width() - 28.0;
@@ -915,9 +928,9 @@ fn render_briefing(
     text(
         root,
         ScreenRect::new(x, r.min.y + 12.0, width, 18.0),
-        tr(lang, "出發資訊", "DEPARTURE BRIEF"),
+        tr(lang, "出發資訊", "Departure"),
         11.0,
-        GOLD,
+        DIM,
         font,
     );
     text(
@@ -935,7 +948,7 @@ fn render_briefing(
             ),
         },
         if short { 11.0 } else { 14.0 },
-        PAPER,
+        TEXT,
         font,
     );
     let kit_y = r.min.y + if short { 82.0 } else { 105.0 };
@@ -944,11 +957,11 @@ fn render_briefing(
         ScreenRect::new(x, kit_y, width, r.max.y - kit_y - 12.0),
         &format!(
             "{}\n{}",
-            tr(lang, "初始背包", "STARTING KIT"),
+            tr(lang, "初始背包", "Starting kit"),
             supplies(role, lang, if short { " · " } else { "\n" })
         ),
         if short { 11.0 } else { 13.0 },
-        GOLD,
+        TEXT,
         font,
     );
     text(
@@ -967,21 +980,21 @@ fn render_briefing(
                 "You can save and leave. Death ends this run.",
             )
         },
-        10.0,
-        MUTED,
+        11.0,
+        DIM,
         font,
     );
     button(
         root,
         title.back,
-        tr(lang, "← 上一步", "← Back"),
+        tr(lang, "上一步", "Back"),
         ButtonStyle::Quiet,
         font,
     );
     button(
         root,
         title.start,
-        tr(lang, "走進萬華  ▶", "Depart  ▶"),
+        tr(lang, "走進萬華", "Depart"),
         ButtonStyle::Primary,
         font,
     );
@@ -996,8 +1009,12 @@ fn render_information(root: &mut ChildSpawnerCommands, key: &RenderKey, font: &U
         l.frame.width(),
         l.save_status.min.y - l.steps.max.y - 28.0,
     );
-    panel(root, rect, INK, LINE);
-    let content = if key.menu.page == TitlePage::About {
+    panel(root, rect, SHEET);
+    let listed;
+    let content = if key.menu.page == TitlePage::Endings {
+        listed = endings_text(&key.endings, lang);
+        listed.as_str()
+    } else if key.menu.page == TitlePage::About {
         tr(
             lang,
             "保衛台北 / Defend Taipei\n\n一位普通人，在萬華活下去的故事。\n原作：DefendTaipei-Lab\n原生版本：Rust + Bevy\n\n地圖資料 © OpenStreetMap contributors（ODbL）\n字型：Noto Sans CJK TC（SIL OFL）\n錄音：Free Firearm Sound Library、rubberduck（CC0）\n\n本版可探索萬華核心街區，包含避難所、\n物資生存與存檔續玩。",
@@ -1050,7 +1067,7 @@ fn render_information(root: &mut ChildSpawnerCommands, key: &RenderKey, font: &U
                 ),
                 content,
                 font_size,
-                PAPER,
+                TEXT,
                 font,
             );
         }
@@ -1065,7 +1082,7 @@ fn render_information(root: &mut ChildSpawnerCommands, key: &RenderKey, font: &U
             ),
             content,
             font_size,
-            PAPER,
+            TEXT,
             font,
         );
     }
@@ -1073,9 +1090,9 @@ fn render_information(root: &mut ChildSpawnerCommands, key: &RenderKey, font: &U
         root,
         l.back,
         if key.menu.page == TitlePage::Controls && key.menu.help_page > 0 {
-            tr(lang, "← 上一頁", "← Previous")
+            tr(lang, "上一頁", "Previous")
         } else {
-            tr(lang, "← 返回", "← Back")
+            tr(lang, "返回", "Back")
         },
         ButtonStyle::Quiet,
         font,
@@ -1084,13 +1101,36 @@ fn render_information(root: &mut ChildSpawnerCommands, key: &RenderKey, font: &U
         root,
         l.start,
         if key.menu.page == TitlePage::Controls && key.menu.help_page < 2 {
-            tr(lang, "下一頁  →", "Next  →")
+            tr(lang, "下一頁", "Next")
         } else {
             tr(lang, "返回主選單", "Back to menu")
         },
         ButtonStyle::Primary,
         font,
     );
+}
+
+/// `endingsHtml`: a reached ending by name with its earliest day (and how many times), the others by their hint.
+fn endings_text(record: &crate::endings::EndingsRecord, lang: Language) -> String {
+    crate::story::ENDINGS
+        .iter()
+        .map(|ending| match record.get(ending.id) {
+            Some(got) => {
+                let name = tr(lang, ending.name.0, ending.name.1);
+                let when = match lang {
+                    Language::ZhTw if got.n > 1 => format!("第 {} 天達成（{} 次）", got.day, got.n),
+                    Language::ZhTw => format!("第 {} 天達成", got.day),
+                    Language::En if got.n > 1 => {
+                        format!("Reached on day {} ({} times)", got.day, got.n)
+                    }
+                    Language::En => format!("Reached on day {}", got.day),
+                };
+                format!("● {name}\n{when}")
+            }
+            None => format!("○ ？？？\n{}", tr(lang, ending.hint.0, ending.hint.1)),
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 fn identity(role: &Role, gender: Gender, lang: Language) -> String {
@@ -1175,8 +1215,10 @@ fn languages(
 
 #[derive(Clone, Copy)]
 enum ButtonStyle {
+    /// The one thing to press: signal red.
     Primary,
-    Continue,
+    /// The other way forward, beside a primary.
+    Strong,
     Quiet,
     Selected,
     Disabled,
@@ -1189,22 +1231,14 @@ fn button(
     style: ButtonStyle,
     font: &UiFont,
 ) {
-    let (bg, fg, border) = match style {
-        ButtonStyle::Primary => (GOLD, INK, GOLD),
-        ButtonStyle::Continue => (
-            Color::srgb(0.19, 0.28, 0.22),
-            PAPER,
-            Color::srgb(0.37, 0.46, 0.35),
-        ),
-        ButtonStyle::Selected => (Color::srgb(0.29, 0.25, 0.16), GOLD, GOLD),
-        ButtonStyle::Quiet => (PANEL, PAPER, LINE),
-        ButtonStyle::Disabled => (
-            Color::srgb(0.10, 0.11, 0.10),
-            Color::srgb(0.37, 0.39, 0.35),
-            Color::srgb(0.2, 0.22, 0.19),
-        ),
+    let (bg, fg) = match style {
+        ButtonStyle::Primary => (SIGNAL, TEXT),
+        ButtonStyle::Strong => (CHOSEN, TEXT),
+        ButtonStyle::Selected => (CHOSEN, TEXT),
+        ButtonStyle::Quiet => (RAISED, TEXT),
+        ButtonStyle::Disabled => (SUNK, OFF),
     };
-    panel(root, rect, bg, border);
+    panel(root, rect, bg);
     text_center(
         root,
         ScreenRect::new(
@@ -1214,28 +1248,110 @@ fn button(
             rect.height() - 6.0,
         ),
         label,
-        if rect.height() <= 36.0 {
-            12.0
-        } else if rect.height() <= 48.0 {
-            14.0
-        } else {
-            18.0
-        },
+        button_font(rect.height()),
         fg,
         font,
     );
 }
 
-fn panel(root: &mut ChildSpawnerCommands, rect: ScreenRect, background: Color, border: Color) {
+/// A flat surface: no outline.
+fn panel(root: &mut ChildSpawnerCommands, rect: ScreenRect, background: Color) {
     root.spawn((
         Node {
-            border: UiRect::all(px(1.0)),
-            border_radius: BorderRadius::all(px(5.0)),
+            border_radius: BorderRadius::all(px(RADIUS)),
             ..node(rect)
         },
         BackgroundColor(background),
-        BorderColor::all(border),
     ));
+}
+
+/// The occupied-zone mark under the title: red letters in a red frame.
+fn stamp(root: &mut ChildSpawnerCommands, at: Vec2, label: &str, font: &UiFont) {
+    root.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(at.x),
+            top: px(at.y),
+            padding: UiRect::axes(px(8.0), px(2.0)),
+            border: UiRect::all(px(1.5)),
+            border_radius: BorderRadius::all(px(2.0)),
+            ..default()
+        },
+        BorderColor::all(SIGNAL),
+        // its own ground: the picture behind it may be a red roof
+        BackgroundColor(INK),
+    ))
+    .with_children(|stamp| {
+        stamp.spawn((
+            Text::new(label),
+            TextFont::from_font_size(FontSize::Px(13.0)).with_font(font.0.clone()),
+            TextColor(SIGNAL),
+        ));
+    });
+}
+
+/// The game picture behind every page, cropped to cover the screen, under
+/// washes that keep the type readable: light on the home page, heavy on the
+/// pages of text and cards.
+fn backdrop(root: &mut ChildSpawnerCommands, key: &RenderKey, assets: &TitleAssets) {
+    let full = node(ScreenRect::new(0.0, 0.0, key.viewport.x, key.viewport.y));
+    let Some((picture, size)) = &assets.backdrop else {
+        return;
+    };
+    let focus = BACKDROPS.get(TITLE).map_or(Vec2::splat(0.5), |b| b.focus);
+    root.spawn((
+        full.clone(),
+        ImageNode {
+            image: picture.clone(),
+            rect: Some(cover_rect(*size, key.viewport, focus)),
+            ..default()
+        },
+    ));
+    let ink = |stops: &[(f32, f32)]| {
+        stops
+            .iter()
+            .map(|(dark, at)| ColorStop::percent(INK.with_alpha(*dark), *at))
+            .collect::<Vec<_>>()
+    };
+    if key.menu.page != TitlePage::Home {
+        root.spawn((full, BackgroundColor(INK.with_alpha(0.95))));
+        return;
+    }
+    let portrait = key.viewport.y > key.viewport.x;
+    if portrait {
+        // the title at the top, the buttons at the bottom, the picture between
+        root.spawn((
+            full.clone(),
+            BackgroundGradient::from(LinearGradient::to_bottom(ink(&[
+                (0.82, 0.0),
+                (0.55, 24.0),
+                (0.0, 46.0),
+            ]))),
+        ));
+        root.spawn((
+            full,
+            BackgroundGradient::from(LinearGradient::to_top(ink(&[
+                (0.94, 0.0),
+                (0.78, 30.0),
+                (0.0, 52.0),
+            ]))),
+        ));
+    } else {
+        // the title on the left, the menu on the right
+        root.spawn((full.clone(), BackgroundColor(INK.with_alpha(0.25))));
+        root.spawn((
+            full.clone(),
+            BackgroundGradient::from(LinearGradient::to_right(ink(&[
+                (0.86, 0.0),
+                (0.5, 34.0),
+                (0.0, 58.0),
+            ]))),
+        ));
+        root.spawn((
+            full,
+            BackgroundGradient::from(LinearGradient::to_left(ink(&[(0.8, 0.0), (0.0, 40.0)]))),
+        ));
+    }
 }
 
 fn line(root: &mut ChildSpawnerCommands, rect: ScreenRect, color: Color) {
@@ -1303,47 +1419,6 @@ fn viewport(windows: &Query<&Window, With<PrimaryWindow>>) -> Vec2 {
         .next()
         .map(|w| Vec2::new(w.width(), w.height()))
         .unwrap_or(Vec2::new(1280.0, 720.0))
-}
-
-/// The real Wanhua street plan, subdued behind the menu. Deterministic and built once.
-fn city_plan() -> Image {
-    use crate::map::canvas::{Canvas, rgba};
-    let mut c = Canvas::new(640, 640);
-    for y in 0..640 {
-        for x in 0..640 {
-            let noise = (((x * 73 + y * 151) ^ (x * y + 19)) % 17) as f32 / 2550.0;
-            let glow = (1.0
-                - Vec2::new((x as f32 - 520.0) / 650.0, (y as f32 - 210.0) / 600.0).length())
-            .max(0.0);
-            c.px[y * 640 + x] = [
-                0.045 + glow * 0.025 + noise,
-                0.052 + glow * 0.024 + noise,
-                0.049 + glow * 0.017 + noise,
-                1.0,
-            ];
-        }
-    }
-    let world = crate::map::world();
-    let project = |p: Vec2| {
-        (
-            (p.x - world.min.x) / (world.max.x - world.min.x) * 640.0,
-            (p.y - world.min.y) / (world.max.y - world.min.y) * 640.0,
-        )
-    };
-    for road in &world.roads {
-        let points: Vec<_> = road.p.iter().map(|p| project(*p)).collect();
-        c.polyline(
-            &points,
-            (road.w * 0.24).clamp(0.5, 3.0),
-            rgba(
-                163.0,
-                151.0,
-                111.0,
-                if road.w > 12.0 { 0.12 } else { 0.045 },
-            ),
-        );
-    }
-    c.to_image(true, false)
 }
 
 #[cfg(test)]

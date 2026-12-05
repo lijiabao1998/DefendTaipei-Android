@@ -16,7 +16,7 @@ class NativeShardTests(unittest.TestCase):
     def test_membership_order_success_and_pngs(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            groups = ["shared"] * 5 + ["campaign"] * 31 + ["scenery"] * 21 + ["campaign"] * 23 + ["encounters"] * 9
+            groups = ["shared"] * 5 + ["campaign"] * 31 + ["scenery"] * 21 + ["campaign"] * 23 + ["encounters"] * 11
             manifest = [[f"stage-{i}", [2, 1], group] for i, group in enumerate(groups)]
             for shard in ("campaign", "scenery", "encounters"):
                 folder = root / shard / "native-qa"
@@ -36,7 +36,7 @@ class NativeShardTests(unittest.TestCase):
             qa.join(root, output)
             joined = json.loads((output / "qa-report.json").read_text(encoding="utf-8"))
             self.assertEqual([c["stage"] for c in joined["captures"]], [item[0] for item in manifest])
-            self.assertEqual(joined["source_shards"], {"campaign": 59, "scenery": 26, "encounters": 9})
+            self.assertEqual(joined["source_shards"], {"campaign": 59, "scenery": 26, "encounters": 11})
             folder = root / "scenery" / "native-qa"
             path = folder / "qa-report.json"
             good = json.loads(path.read_text(encoding="utf-8"))

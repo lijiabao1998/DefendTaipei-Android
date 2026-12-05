@@ -67,12 +67,43 @@ const DETAIL_QUERY_REFRESH_METRES: f32 = 1.0;
 static WORLD: OnceLock<Arc<WorldData>> = OnceLock::new();
 
 /// The planned Wanhua world (loaded once, shared by the map, collision and spawn code).
+///
+/// The game plans it on its own thread ([`begin_world_build`]) while the loading
+/// screen is up. A caller that gets here first waits for that build, and the
+/// boot log names it ([`crate::boot::early_world`]).
+#[track_caller]
 pub fn world() -> &'static Arc<WorldData> {
-    WORLD.get_or_init(|| {
-        let mut w = WorldData::load();
-        w.districts = Some(districts::atlas());
-        Arc::new(w)
-    })
+    if let Some(world) = WORLD.get() {
+        return world;
+    }
+    crate::boot::early_world(std::panic::Location::caller());
+    WORLD.get_or_init(build_world)
+}
+
+fn build_world() -> Arc<WorldData> {
+    let mut w = WorldData::load();
+    crate::boot::world_phase(crate::boot::WorldPhase::Districts);
+    w.districts = Some(districts::atlas());
+    crate::boot::world_phase(crate::boot::WorldPhase::Done);
+    Arc::new(w)
+}
+
+/// The world has been planned; [`world`] returns without waiting.
+pub fn world_ready() -> bool {
+    WORLD.get().is_some()
+}
+
+/// Plan the world on its own thread so the first frame can show the loading screen.
+pub fn begin_world_build() {
+    let spawned = std::thread::Builder::new()
+        .name("dt-world".into())
+        .spawn(|| {
+            world();
+        });
+    if spawned.is_err() {
+        // No thread: the first caller builds it, as before.
+        println!("DTBOOT world_thread=unavailable");
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -340,31 +371,23 @@ impl Default for MapStreaming {
     }
 }
 
-/// The map has its first chunk on screen (the loading cover can go).
+/// The chunks around the survivor are on screen (the loading screen can go).
 #[derive(Resource, Default)]
 pub struct MapReady {
     pub ready: bool,
     frames: u32,
+    /// Chunks wanted at Near LOD around the survivor that are on screen, and how many are wanted.
+    pub near: (usize, usize),
 }
 
-#[derive(Resource)]
+#[derive(Resource, Default)]
 struct Streamer {
     loaded: HashMap<ChunkKey, (Lod, Entity)>,
     pending: HashMap<ChunkKey, Task<ChunkMeshes>>,
     /// Map extent is immutable. Reuse this allocation and near-first ordering.
+    /// Filled on the first streaming pass, once the world exists.
     keys: Vec<ChunkKey>,
     order_anchor: Option<Vec2>,
-}
-
-impl Default for Streamer {
-    fn default() -> Self {
-        Self {
-            loaded: HashMap::new(),
-            pending: HashMap::new(),
-            keys: ChunkKey::all(world()),
-            order_anchor: None,
-        }
-    }
 }
 
 #[derive(Resource, Default)]
@@ -392,24 +415,26 @@ pub struct MapPlugin;
 
 impl Plugin for MapPlugin {
     fn build(&self, app: &mut App) {
-        let w = world().clone();
+        let materials = crate::boot::stage(app, crate::boot::BootStage::Materials);
+        let streets = crate::boot::stage(app, crate::boot::BootStage::Streets);
+        if app.world().contains_resource::<crate::boot::BootEnabled>() {
+            // Collision needs the planned world; the game inserts it once the world thread is done.
+            app.add_systems(
+                materials,
+                (insert_obstacles, install_combat_world, setup_map).chain(),
+            );
+        } else {
+            app.insert_resource(Obstacles::new(world().clone()))
+                .add_systems(materials, (setup_map, install_combat_world));
+        }
         app.add_plugins(interiors::InteriorPlugin)
-            .insert_resource(Obstacles::new(w.clone()))
             .init_resource::<MapStreaming>()
             .init_resource::<MapReady>()
             .init_resource::<Streamer>()
             .init_resource::<district_view::Resident>()
             .init_resource::<DetailState>()
             .init_resource::<MapRenderStats>()
-            .add_systems(
-                Startup,
-                (
-                    setup_map,
-                    install_combat_world,
-                    spawn_cover,
-                    evac::spawn_evac,
-                ),
-            )
+            .add_systems(streets, evac::spawn_evac)
             .add_systems(
                 Update,
                 (
@@ -417,12 +442,20 @@ impl Plugin for MapPlugin {
                     district_view::stream,
                     near_detail,
                     ready_check,
-                    lift_cover,
                     evac::update_evac,
                 ),
             )
-            .add_systems(PostUpdate, cutaway.after(TransformSystems::Propagate));
+            .add_systems(
+                PostUpdate,
+                cutaway
+                    .after(TransformSystems::Propagate)
+                    .run_if(crate::boot::done),
+            );
     }
+}
+
+fn insert_obstacles(mut commands: Commands) {
+    commands.insert_resource(Obstacles::new(world().clone()));
 }
 
 fn install_combat_world(
@@ -529,6 +562,9 @@ fn stream_chunks(
     let Some(mats) = mats else { return };
     if !cfg.enabled {
         return;
+    }
+    if st.keys.is_empty() {
+        st.keys = ChunkKey::all(world());
     }
     let p = player.map_or(world().spawn, |t| t.translation.xz());
     // finished builds
@@ -651,6 +687,134 @@ fn near_detail(
         stats.detail_uploads += 1;
     }
     stats.detail_buildings = ds.live.len();
+}
+
+/// Existing fixed-camera obstruction rule, shared with exterior QA selection.
+/// Being inside a building is a separate cutaway condition.
+pub(crate) fn exterior_blocks_camera(b: &data::Bld, p: Vec2) -> bool {
+    let d = b.c - p;
+    d.x.abs() < 40.0
+        && d.y.abs() < 40.0
+        && d.x + d.y > -4.0
+        && d.x + d.y < 30.0
+        && (d.x - d.y).abs() < 22.0
+        && b.h > 4.0
+}
+
+/// The building cutaway of main.ts: a building between the camera and the player (the camera
+/// sits at +x +z) turns its walls see-through and drops its roof; the building the player is
+/// in does too, and its walls shrink to a low ring.
+fn cutaway(
+    player: Option<Single<&Transform, With<Player>>>,
+    mats: Option<Res<MapMaterials>>,
+    mut walls: Query<
+        (
+            &mut BldWalls,
+            &mut MeshMaterial3d<StandardMaterial>,
+            &mut Transform,
+        ),
+        Without<Player>,
+    >,
+    mut roofs: Query<(&BldRoof, &mut Visibility), Without<BldDetail>>,
+    mut details: Query<(&BldDetail, &mut Visibility), Without<BldRoof>>,
+    upstairs: Option<Res<crate::upstairs::Upstairs>>,
+) {
+    let (Some(player), Some(mats)) = (player, mats) else {
+        return;
+    };
+    let p = player.translation.xz();
+    let w = world();
+    let inside = w.live_bld_at(p).map(|b| b.id);
+    let mut front: HashSet<u32> = HashSet::new();
+    for id in w.live_blds_in(p - 40.0, p + 40.0) {
+        let b = &w.blds[id as usize];
+        if exterior_blocks_camera(b, p) {
+            front.insert(id);
+        }
+    }
+    for (mut bw, mut mat, mut tf) in &mut walls {
+        let f = front.contains(&bw.id) || inside == Some(bw.id);
+        if f != bw.faded {
+            bw.faded = f;
+            mat.0 = if f {
+                mats.walls_faded[bw.mat].clone()
+            } else {
+                mats.walls[bw.mat].clone()
+            };
+        }
+        // v23.4 upstairs: the walls rise to the floor and stop in a low ring
+        let up = upstairs
+            .as_deref()
+            .and_then(|u| u.floor().map(|(b, _)| (b, u.height())));
+        let sy = match up {
+            Some((b, h)) if b == bw.id => {
+                let full = w.blds[bw.id as usize].h.max(1.0);
+                ((h + 1.1) / full).min(1.0)
+            }
+            _ if inside == Some(bw.id) => 0.12,
+            _ => 1.0,
+        };
+        if tf.scale.y != sy {
+            tf.scale.y = sy;
+        }
+    }
+    for (r, mut v) in &mut roofs {
+        let hide = front.contains(&r.0) || inside == Some(r.0);
+        v.set_if_neq(if hide {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        });
+    }
+    for (d, mut v) in &mut details {
+        let hide = front.contains(&d.0) || inside == Some(d.0);
+        v.set_if_neq(if hide {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        });
+    }
+}
+
+fn ready_check(
+    mut ready: ResMut<MapReady>,
+    st: Res<Streamer>,
+    player: Option<Single<&Transform, With<Player>>>,
+) {
+    let p = player.map_or(world().spawn, |t| t.translation.xz());
+    let (shown, wanted) = near_counts(&st, p);
+    ready.near = (shown, wanted);
+    if ready.ready {
+        return;
+    }
+    if wanted > 0 && shown == wanted {
+        ready.frames += 1;
+        // a few frames for the first pipelines to compile behind the loading screen
+        if ready.frames > 8 {
+            ready.ready = true;
+        }
+    }
+}
+
+/// The chunks the survivor can see (wanted at Near LOD around them) that are
+/// already on screen at that LOD, and how many are wanted.
+fn near_counts(st: &Streamer, p: Vec2) -> (usize, usize) {
+    let all;
+    let keys: &[ChunkKey] = if st.keys.is_empty() {
+        all = ChunkKey::all(world());
+        &all
+    } else {
+        &st.keys
+    };
+    let mut shown = 0;
+    let mut wanted = 0;
+    for &k in keys {
+        if want_lod(k, p) == Lod::Near {
+            wanted += 1;
+            shown += usize::from(st.loaded.get(&k).is_some_and(|(l, _)| *l == Lod::Near));
+        }
+    }
+    (shown, wanted)
 }
 
 #[cfg(test)]
@@ -877,177 +1041,5 @@ mod streaming_work_tests {
             DETAIL_QUERY_REFRESH_METRES
         ));
         assert_eq!(next_detail_candidate(&mut pending, w, p), None);
-    }
-}
-
-/// Existing fixed-camera obstruction rule, shared with exterior QA selection.
-/// Being inside a building is a separate cutaway condition.
-pub(crate) fn exterior_blocks_camera(b: &data::Bld, p: Vec2) -> bool {
-    let d = b.c - p;
-    d.x.abs() < 40.0
-        && d.y.abs() < 40.0
-        && d.x + d.y > -4.0
-        && d.x + d.y < 30.0
-        && (d.x - d.y).abs() < 22.0
-        && b.h > 4.0
-}
-
-/// The building cutaway of main.ts: a building between the camera and the player (the camera
-/// sits at +x +z) turns its walls see-through and drops its roof; the building the player is
-/// in does too, and its walls shrink to a low ring.
-fn cutaway(
-    player: Option<Single<&Transform, With<Player>>>,
-    mats: Option<Res<MapMaterials>>,
-    mut walls: Query<
-        (
-            &mut BldWalls,
-            &mut MeshMaterial3d<StandardMaterial>,
-            &mut Transform,
-        ),
-        Without<Player>,
-    >,
-    mut roofs: Query<(&BldRoof, &mut Visibility), Without<BldDetail>>,
-    mut details: Query<(&BldDetail, &mut Visibility), Without<BldRoof>>,
-    upstairs: Option<Res<crate::upstairs::Upstairs>>,
-) {
-    let (Some(player), Some(mats)) = (player, mats) else {
-        return;
-    };
-    let p = player.translation.xz();
-    let w = world();
-    let inside = w.live_bld_at(p).map(|b| b.id);
-    let mut front: HashSet<u32> = HashSet::new();
-    for id in w.live_blds_in(p - 40.0, p + 40.0) {
-        let b = &w.blds[id as usize];
-        if exterior_blocks_camera(b, p) {
-            front.insert(id);
-        }
-    }
-    for (mut bw, mut mat, mut tf) in &mut walls {
-        let f = front.contains(&bw.id) || inside == Some(bw.id);
-        if f != bw.faded {
-            bw.faded = f;
-            mat.0 = if f {
-                mats.walls_faded[bw.mat].clone()
-            } else {
-                mats.walls[bw.mat].clone()
-            };
-        }
-        // v23.4 upstairs: the walls rise to the floor and stop in a low ring
-        let up = upstairs
-            .as_deref()
-            .and_then(|u| u.floor().map(|(b, _)| (b, u.height())));
-        let sy = match up {
-            Some((b, h)) if b == bw.id => {
-                let full = w.blds[bw.id as usize].h.max(1.0);
-                ((h + 1.1) / full).min(1.0)
-            }
-            _ if inside == Some(bw.id) => 0.12,
-            _ => 1.0,
-        };
-        if tf.scale.y != sy {
-            tf.scale.y = sy;
-        }
-    }
-    for (r, mut v) in &mut roofs {
-        let hide = front.contains(&r.0) || inside == Some(r.0);
-        v.set_if_neq(if hide {
-            Visibility::Hidden
-        } else {
-            Visibility::Inherited
-        });
-    }
-    for (d, mut v) in &mut details {
-        let hide = front.contains(&d.0) || inside == Some(d.0);
-        v.set_if_neq(if hide {
-            Visibility::Hidden
-        } else {
-            Visibility::Inherited
-        });
-    }
-}
-
-fn ready_check(
-    mut ready: ResMut<MapReady>,
-    st: Res<Streamer>,
-    player: Option<Single<&Transform, With<Player>>>,
-) {
-    if ready.ready {
-        return;
-    }
-    let p = player.map_or(world().spawn, |t| t.translation.xz());
-    if st.loaded.contains_key(&ChunkKey::of(p)) {
-        ready.frames += 1;
-        if ready.frames > 8 {
-            ready.ready = true;
-        }
-    }
-}
-
-/// Opaque cover shown from the very first frame until the streets around the player are on
-/// screen: the launch used to show 1–3 s of bare clear colour while the city was built and
-/// the pipelines compiled.
-#[derive(Component)]
-struct LoadingCover(f32);
-
-fn spawn_cover(mut commands: Commands) {
-    commands
-        .spawn((
-            LoadingCover(1.0),
-            Node {
-                position_type: PositionType::Absolute,
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(10.0),
-                ..default()
-            },
-            BackgroundColor(Color::srgb(0.08, 0.075, 0.07)),
-            GlobalZIndex(100),
-        ))
-        .with_children(|c| {
-            c.spawn((
-                Text::new("保衛台北"),
-                TextFont {
-                    font_size: FontSize::Px(40.0),
-                    ..default()
-                },
-                TextColor(Color::srgb(0.95, 0.78, 0.3)),
-            ));
-            c.spawn((
-                Text::new("萬華"),
-                TextFont {
-                    font_size: FontSize::Px(20.0),
-                    ..default()
-                },
-                TextColor(Color::srgb(0.8, 0.78, 0.72)),
-            ));
-        });
-}
-
-fn lift_cover(
-    mut commands: Commands,
-    time: Res<Time>,
-    ready: Res<MapReady>,
-    mut cover: Query<(Entity, &mut LoadingCover, &mut BackgroundColor, &Children)>,
-    mut texts: Query<&mut TextColor>,
-) {
-    if !ready.ready {
-        return;
-    }
-    for (e, mut c, mut bg, kids) in &mut cover {
-        c.0 -= time.delta_secs() / 0.35;
-        if c.0 <= 0.0 {
-            commands.entity(e).despawn();
-            continue;
-        }
-        bg.0.set_alpha(c.0);
-        for k in kids.iter() {
-            if let Ok(mut t) = texts.get_mut(k) {
-                t.0.set_alpha(c.0);
-            }
-        }
     }
 }

@@ -298,7 +298,7 @@ fn spawn_pause(commands: &mut Commands, viewport: Vec2, font: &UiFont, lang: Lan
                 height: percent(100.0),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.02, 0.025, 0.03, 0.80)),
+            BackgroundColor(super::style::INK.with_alpha(0.8)),
             Pickable {
                 should_block_lower: true,
                 is_hoverable: true,
@@ -309,8 +309,7 @@ fn spawn_pause(commands: &mut Commands, viewport: Vec2, font: &UiFont, lang: Lan
             parent.spawn((
                 PauseFrame,
                 placed_node(layout.frame, true),
-                BackgroundColor(Color::srgb(0.065, 0.075, 0.078)),
-                BorderColor::all(Color::srgb(0.51, 0.44, 0.28)),
+                BackgroundColor(super::style::INK),
             ));
             parent.spawn(label(PauseSummary, layout.summary, 13.0, font, ""));
             parent.spawn(label(
@@ -328,8 +327,8 @@ fn spawn_pause(commands: &mut Commands, viewport: Vec2, font: &UiFont, lang: Lan
                     tr(lang, "繼續", "Resume"),
                 ))
                 .insert((
-                    BackgroundColor(Color::srgb(0.76, 0.63, 0.36)),
-                    TextColor(Color::srgb(0.10, 0.11, 0.09)),
+                    BackgroundColor(super::style::SIGNAL),
+                    TextColor(super::style::TEXT),
                 ));
             parent.spawn(button(
                 MenuButton,
@@ -359,7 +358,7 @@ fn label(
         placed_node(rect, false),
         Text::new(text),
         TextFont::from_font_size(FontSize::Px(size)).with_font(font.0.clone()),
-        TextColor(Color::srgb(0.96, 0.93, 0.84)),
+        TextColor(super::style::TEXT),
         TextLayout::justify(Justify::Center),
     )
 }
@@ -372,11 +371,10 @@ fn button(marker: impl Component, rect: ScreenRect, font: &UiFont, text: &str) -
     (
         marker,
         node,
-        BackgroundColor(Color::srgb(0.14, 0.16, 0.15)),
-        BorderColor::all(Color::srgba(0.95, 0.85, 0.55, 0.8)),
+        BackgroundColor(super::style::RAISED),
         Text::new(text),
         TextFont::from_font_size(FontSize::Px(20.0)).with_font(font.0.clone()),
-        TextColor(Color::srgb(0.98, 0.96, 0.9)),
+        TextColor(super::style::TEXT),
         TextLayout::justify(Justify::Center),
     )
 }
@@ -391,7 +389,7 @@ fn placed_node(rect: ScreenRect, border: bool) -> Node {
         justify_content: JustifyContent::Center,
         align_items: AlignItems::Center,
         border: UiRect::all(px(if border { 1.0 } else { 0.0 })),
-        border_radius: BorderRadius::all(px(8.0)),
+        border_radius: BorderRadius::all(px(super::style::RADIUS)),
         ..default()
     }
 }

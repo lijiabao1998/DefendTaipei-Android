@@ -13,7 +13,7 @@ use crate::input::{ScreenRect, safe_insets};
 use crate::inventory::{Inventory, ItemKind, item};
 use crate::player::Player;
 use crate::save::{SaveGame, SaveStatus};
-use crate::story::TIMELINE;
+use crate::story::{STORY_LATE, TIMELINE};
 use crate::survival::{MoralChoice, Shelter, TRADE_ITEMS, TRADE_SPOTS, Upgrade, trade_at};
 use crate::worldplay::{
     InteractionHint, LootTake, MoralPrompt, PlayerNeeds, ScavengeSession, ScavengeState,
@@ -293,21 +293,29 @@ fn journal_rows(campaign: &Campaign, shelter: &Shelter, lang: Language) -> Vec<R
         "收音機與通報",
         "Radio and public notices",
     ))];
-    let mut received = false;
-    for line in TIMELINE
+    // the timeline's reports at their own minute, v24.47 act-4 ones at the minute they came in; latest first
+    let mut reports: Vec<(u32, &str, &str)> = TIMELINE
         .iter()
-        .rev()
         .filter(|line| campaign.fired.iter().any(|id| id == line.id))
-    {
-        received = true;
+        .map(|line| (line.minute, line.who, line.text))
+        .collect();
+    reports.extend(campaign.story_at.iter().filter_map(|(id, minute)| {
+        STORY_LATE
+            .iter()
+            .find(|event| event.id == id)
+            .map(|event| (*minute, event.who.unwrap_or_default(), event.text))
+    }));
+    reports.sort_by_key(|report| std::cmp::Reverse(report.0));
+    let received = !reports.is_empty();
+    for (minute, who, text) in reports {
         rows.push(Row::text(format!(
             "{} {} · {:02}:{:02} · {}\n{}",
             tr(lang, "第", "Day"),
-            line.minute / 1440 + 1,
-            line.minute / 60 % 24,
-            line.minute % 60,
-            line.who,
-            line.text
+            minute / 1440 + 1,
+            minute / 60 % 24,
+            minute % 60,
+            who,
+            text
         )));
     }
     if !received {
@@ -381,46 +389,41 @@ fn apply_interaction_label(frame: &mut Frame, hint: Option<&InteractionHint>) {
     }
 }
 
+/// Background, border and text of a widget, in the flat look of [`super::style`]:
+/// no outlines except the red frame of a chosen tab or option.
 fn widget_colors(widget: &Widget, panel: bool) -> (Color, Color, Color) {
-    let ink = Color::srgb(0.91, 0.89, 0.82);
-    let gold = Color::srgb(0.91, 0.77, 0.47);
+    use super::style::{CHOSEN, DIM, INK, OFF, RAISED, SIGNAL, SUNK, TEXT};
+    // on a panel the surface is dark already; over the street a control needs its own
+    let (raised, chosen, off) = if panel {
+        (RAISED, CHOSEN, SUNK)
+    } else {
+        (
+            INK.with_alpha(0.8),
+            INK.with_alpha(0.88),
+            INK.with_alpha(0.55),
+        )
+    };
     if let Tone::Badge(kind) = widget.tone {
-        return (
-            Color::srgb(0.065, 0.078, 0.083),
-            Color::srgba(0.37, 0.40, 0.38, 0.7),
-            item_color(kind),
-        );
+        return (raised, Color::NONE, item_color(kind));
     }
     if widget.action.is_some() {
         if widget.tone == Tone::Selected {
-            return (
-                Color::srgb(0.24, 0.22, 0.15),
-                Color::srgb(0.68, 0.56, 0.31),
-                gold,
-            );
+            return (chosen, SIGNAL, TEXT);
         }
         if !widget.enabled {
-            return (
-                Color::srgb(0.075, 0.087, 0.09),
-                Color::srgba(0.29, 0.31, 0.29, 0.45),
-                Color::srgb(0.44, 0.47, 0.44),
-            );
+            return (off, Color::NONE, OFF);
         }
-        return (
-            Color::srgb(0.19, 0.20, 0.17),
-            Color::srgba(0.56, 0.49, 0.31, 0.75),
-            ink,
-        );
+        return (raised, Color::NONE, TEXT);
     }
     let bg = if panel {
         Color::NONE
     } else {
-        Color::srgba(0.025, 0.03, 0.035, 0.90)
+        INK.with_alpha(0.9)
     };
     let text = match widget.tone {
-        Tone::Heading => gold,
-        Tone::Muted => Color::srgb(0.67, 0.72, 0.67),
-        _ => ink,
+        Tone::Heading => TEXT,
+        Tone::Muted => DIM,
+        _ => TEXT,
     };
     (bg, Color::NONE, text)
 }
@@ -1524,22 +1527,21 @@ pub(super) fn render_panels(
             if let Some(panel) = frame.panel {
                 parent.spawn((
                     node_at(panel),
-                    BackgroundColor(Color::srgb(0.055, 0.065, 0.07)),
-                    BorderColor::all(Color::srgb(0.5, 0.43, 0.25)),
+                    BackgroundColor(super::style::INK.with_alpha(0.96)),
                 ));
             }
             for (rect, selected) in frame.cards {
                 parent.spawn((
                     node_at(rect),
                     BackgroundColor(if selected {
-                        Color::srgb(0.20, 0.20, 0.15)
+                        super::style::CHOSEN
                     } else {
-                        Color::srgb(0.105, 0.122, 0.13)
+                        super::style::QUIET
                     }),
                     BorderColor::all(if selected {
-                        Color::srgb(0.62, 0.51, 0.29)
+                        super::style::SIGNAL
                     } else {
-                        Color::srgba(0.24, 0.27, 0.26, 0.55)
+                        Color::NONE
                     }),
                     Pickable::IGNORE,
                 ));
@@ -1576,7 +1578,7 @@ fn node_at(rect: ScreenRect) -> Node {
         align_items: AlignItems::Center,
         justify_content: JustifyContent::Center,
         border: UiRect::all(px(1.0)),
-        border_radius: BorderRadius::all(px(5.0)),
+        border_radius: BorderRadius::all(px(super::style::RADIUS)),
         overflow: Overflow::clip(),
         ..default()
     }
@@ -1811,7 +1813,12 @@ mod tests {
             ..default()
         };
         campaign.fired.push("a".to_owned());
+        campaign.fired.push("act4_five".to_owned());
+        campaign
+            .story_at
+            .push(("act4_five".to_owned(), 3 * 1440 + 615));
         let received = TIMELINE.iter().find(|line| line.id == "a").unwrap();
+        let late = STORY_LATE.iter().find(|e| e.id == "act4_five").unwrap();
         let future = TIMELINE.iter().find(|line| line.id == "e1").unwrap();
         let shelter = Shelter {
             log: vec!["Daily shelter entry".to_owned()],
@@ -1824,6 +1831,10 @@ mod tests {
             .join("\n");
         assert!(copy.contains(received.text));
         assert!(copy.contains("08:05"));
+        // an act-4 report shows at the minute it came in, above the earlier timeline report
+        let at = copy.find("Day 4 · 10:15").unwrap();
+        assert!(copy[at..].starts_with(&format!("Day 4 · 10:15 · {}", late.who.unwrap())));
+        assert!(copy.find(late.text).unwrap() < copy.find(received.text).unwrap());
         assert!(copy.contains("Daily shelter entry"));
         assert!(!copy.contains(future.text));
         let restored: Campaign =

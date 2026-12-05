@@ -1,6 +1,7 @@
 //! Responsive preferences overlay. Ordered raw pointer messages preserve short
 //! taps, and the overlay never resumes an underlying paused game when closing.
 use super::PauseOpen;
+use super::style::{CHOSEN, DIM, INK, QUIET, RADIUS, RAISED, SIGNAL, TEXT};
 use crate::{
     audio::{AudioCategory, AudioSettings, SfxEvent},
     game_flow::{Campaign, GameFlow},
@@ -485,9 +486,9 @@ fn render_controls(
             controls.sections[index],
             title,
             if (index == 0) == (state.controls_section == ControlsSection::Touch) {
-                GOLD
+                MARK
             } else {
-                MUTED
+                DIM
             },
             font,
         );
@@ -501,14 +502,14 @@ fn render_controls(
             } else {
                 tr(language, "震動回饋：關閉", "Haptics: off")
             },
-            if prefs.vibration { GOLD } else { MUTED },
+            if prefs.vibration { MARK } else { DIM },
             font,
         );
         button(
             root,
             controls.preview,
             tr(language, "測試震動", "Test haptic"),
-            MUTED,
+            DIM,
             font,
         );
         label(
@@ -521,7 +522,7 @@ fn render_controls(
             ),
             tr(language, "觸控按鈕大小", "Touch button size"),
             12.0,
-            PAPER,
+            TEXT,
             font,
         );
         for (index, title) in [
@@ -537,9 +538,9 @@ fn render_controls(
                 controls.sizes[index],
                 title,
                 if prefs.button_percent == [85, 100, 110][index] {
-                    GOLD
+                    MARK
                 } else {
-                    MUTED
+                    DIM
                 },
                 font,
             );
@@ -553,7 +554,7 @@ fn render_controls(
                 "Attack and crouch taps produce short pulses when the device supports vibration.\nVehicles: steer or reverse with the pad; hold Brake to stop and tap Use to exit. Armored vehicles also have Fire, Reload and Switch buttons.",
             ),
             if short { 10.0 } else { 13.0 },
-            MUTED,
+            DIM,
             font,
         );
     } else {
@@ -561,14 +562,14 @@ fn render_controls(
             root,
             controls.previous,
             tr(language, "上一頁", "Previous"),
-            MUTED,
+            DIM,
             font,
         );
         button(
             root,
             controls.next,
             tr(language, "下一頁", "Next"),
-            MUTED,
+            DIM,
             font,
         );
         label(
@@ -580,7 +581,7 @@ fn render_controls(
                 CONTROL_ACTIONS.len().div_ceil(BINDING_ROWS)
             ),
             13.0,
-            PAPER,
+            TEXT,
             font,
         );
         for (row, action) in CONTROL_ACTIONS
@@ -594,7 +595,7 @@ fn render_controls(
                 controls.binding_labels[row],
                 action.label(language),
                 if short { 11.0 } else { 13.0 },
-                PAPER,
+                TEXT,
                 font,
             );
             let waiting = state.binding_capture == Some(*action);
@@ -607,7 +608,7 @@ fn render_controls(
                 root,
                 controls.bindings[row],
                 &label,
-                if waiting { GOLD } else { MUTED },
+                if waiting { MARK } else { DIM },
                 if short { 11.0 } else { 13.0 },
                 font,
             );
@@ -626,7 +627,7 @@ fn render_controls(
             controls.key_help,
             help,
             if short { 10.0 } else { 12.0 },
-            MUTED,
+            DIM,
             font,
         );
     }
@@ -1134,10 +1135,8 @@ pub(super) fn apply_actions(
     }
 }
 
-const PANEL: Color = Color::srgb(0.06, 0.075, 0.07);
-const GOLD: Color = Color::srgb(0.82, 0.68, 0.4);
-const PAPER: Color = Color::srgb(0.94, 0.91, 0.82);
-const MUTED: Color = Color::srgb(0.64, 0.68, 0.62);
+/// The chosen option of a group (and the volume fill): the one accent of [`super::style`].
+const MARK: Color = SIGNAL;
 pub(super) fn render(
     mut commands: Commands,
     state: Res<SettingsUi>,
@@ -1235,31 +1234,31 @@ pub(super) fn render(
             serde_json::json!({"viewport":[viewport.x,viewport.y],"tabs":l.tabs.map(rect),"sliders":l.sliders.map(rect),"minus":l.minus.map(rect),"plus":l.plus.map(rect),"audio_actions":l.audio_actions.map(rect),"languages":l.languages.map(rect),"durations":l.durations.map(rect),"controls_open":rect(l.controls_open),"reset":rect(l.reset),"close":rect(l.close),"performance_sections":l.performance_sections.map(rect),"profiles":l.profiles.map(rect),"frame_caps":l.frame_caps.map(rect),"render_scales":l.render_scales.map(rect),"performance_overlay":rect(l.performance_overlay),"capture":rect(l.capture),"export":rect(l.export)})
         );
     }
-    commands.spawn((SettingsRoot,Node{position_type:PositionType::Absolute,width:percent(100.0),height:percent(100.0),..default()},BackgroundColor(Color::srgba(0.01,0.015,0.012,0.96)),GlobalZIndex(90))).with_children(|root|{
-        root.spawn((node(l.frame),BackgroundColor(PANEL),BorderColor::all(GOLD)));
-        label(root,ScreenRect::new(l.frame.min.x+12.0,l.frame.min.y+4.0,l.frame.width()-24.0,28.0),tr(lang,"設定","Settings"),if short{20.0}else{24.0},PAPER,&font);
-        for(i,title)in [tr(lang,"聲音","Audio"),tr(lang,"遊戲","Game"),tr(lang,"效能","Performance")].iter().enumerate(){button(root,l.tabs[i],title,if [SettingsPage::Audio,SettingsPage::Game,SettingsPage::Performance][i]==state.page || (i==1 && state.page==SettingsPage::Controls){GOLD}else{MUTED},&font);}
+    commands.spawn((SettingsRoot,Node{position_type:PositionType::Absolute,width:percent(100.0),height:percent(100.0),..default()},BackgroundColor(INK.with_alpha(0.96)),GlobalZIndex(90))).with_children(|root|{
+        root.spawn((node(l.frame),BackgroundColor(INK)));
+        label(root,ScreenRect::new(l.frame.min.x+12.0,l.frame.min.y+4.0,l.frame.width()-24.0,28.0),tr(lang,"設定","Settings"),if short{20.0}else{24.0},TEXT,&font);
+        for(i,title)in [tr(lang,"聲音","Audio"),tr(lang,"遊戲","Game"),tr(lang,"效能","Performance")].iter().enumerate(){button(root,l.tabs[i],title,if [SettingsPage::Audio,SettingsPage::Game,SettingsPage::Performance][i]==state.page || (i==1 && state.page==SettingsPage::Controls){MARK}else{DIM},&font);}
         if state.page==SettingsPage::Audio{
             let names=[tr(lang,"總音量","Master"),tr(lang,"音效","Effects"),tr(lang,"音樂／環境","Music / ambience"),tr(lang,"廣播音效","Radio effects")];
-            for(i,name)in names.iter().enumerate(){let value=volume(&audio,i);label(root,l.labels[i],&format!("{name}    {:.0}%",value*100.0),13.0,PAPER,&font);button(root,l.minus[i],"−",MUTED,&font);button(root,l.plus[i],"+",MUTED,&font);let bar=l.sliders[i];root.spawn((node(ScreenRect::new(bar.min.x,bar.min.y+15.0,bar.width(),6.0)),BackgroundColor(Color::srgb(0.19,0.23,0.2))));root.spawn((node(ScreenRect::new(bar.min.x,bar.min.y+15.0,bar.width()*value,6.0)),BackgroundColor(GOLD)));root.spawn((node(ScreenRect::new((bar.min.x+bar.width()*value-7.0).clamp(bar.min.x,bar.max.x-14.0),bar.min.y+5.0,14.0,26.0)),BackgroundColor(PAPER)));}
+            for(i,name)in names.iter().enumerate(){let value=volume(&audio,i);label(root,l.labels[i],&format!("{name}    {:.0}%",value*100.0),13.0,TEXT,&font);button(root,l.minus[i],"−",DIM,&font);button(root,l.plus[i],"+",DIM,&font);let bar=l.sliders[i];root.spawn((node(ScreenRect::new(bar.min.x,bar.min.y+15.0,bar.width(),6.0)),BackgroundColor(QUIET)));root.spawn((node(ScreenRect::new(bar.min.x,bar.min.y+15.0,bar.width()*value,6.0)),BackgroundColor(MARK)));root.spawn((node(ScreenRect::new((bar.min.x+bar.width()*value-7.0).clamp(bar.min.x,bar.max.x-14.0),bar.min.y+5.0,14.0,26.0)),BackgroundColor(TEXT)));}
             let labels=[if audio.muted{tr(lang,"已靜音","Muted")}else{tr(lang,"靜音","Mute")},tr(lang,"音效 ▶","FX ▶"),tr(lang,"環境 ▶","Amb ▶"),tr(lang,"廣播 ▶","Radio ▶")];
-            for(i,title)in labels.iter().enumerate(){button(root,l.audio_actions[i],title,if i==0&&audio.muted{GOLD}else{MUTED},&font);}
+            for(i,title)in labels.iter().enumerate(){button(root,l.audio_actions[i],title,if i==0&&audio.muted{MARK}else{DIM},&font);}
         }else if state.page==SettingsPage::Game{
-            label(root,ScreenRect::new(l.languages[0].min.x,l.languages[0].min.y-21.0,l.frame.width()-24.0,18.0),tr(lang,"介面語言","Interface language"),13.0,PAPER,&font);
-            button(root,l.languages[0],"繁體中文",if lang==Language::ZhTw{GOLD}else{MUTED},&font);button(root,l.languages[1],"English",if lang==Language::En{GOLD}else{MUTED},&font);
-            label(root,ScreenRect::new(l.durations[0].min.x,l.durations[0].min.y-22.0,l.frame.width()-24.0,20.0),tr(lang,"新遊戲：一天的現實時間（1×）","New run: real hours per day (1×)"),13.0,PAPER,&font);
-            for(i,hours)in [1,2,4].iter().enumerate(){button(root,l.durations[i],&format!("{} {}",hours,tr(lang,"小時",if *hours==1{"hour"}else{"hours"})),if preferences.day_hours==*hours{GOLD}else{MUTED},&font);}
+            label(root,ScreenRect::new(l.languages[0].min.x,l.languages[0].min.y-21.0,l.frame.width()-24.0,18.0),tr(lang,"介面語言","Interface language"),13.0,TEXT,&font);
+            button(root,l.languages[0],"繁體中文",if lang==Language::ZhTw{MARK}else{DIM},&font);button(root,l.languages[1],"English",if lang==Language::En{MARK}else{DIM},&font);
+            label(root,ScreenRect::new(l.durations[0].min.x,l.durations[0].min.y-22.0,l.frame.width()-24.0,20.0),tr(lang,"新遊戲：一天的現實時間（1×）","New run: real hours per day (1×)"),13.0,TEXT,&font);
+            for(i,hours)in [1,2,4].iter().enumerate(){button(root,l.durations[i],&format!("{} {}",hours,tr(lang,"小時",if *hours==1{"hour"}else{"hours"})),if preferences.day_hours==*hours{MARK}else{DIM},&font);}
             let text=if let Some(hours)=key.active_day_hours {format!("{} {} {}。{}",tr(lang,"本局維持","This run keeps"),hours,tr(lang,"小時",if hours==1{"hour"}else{"hours"}),tr(lang,"下次出發時套用新設定。","The new value applies on your next departure."))}else{tr(lang,"日長只在開始新局時套用，繼續遊戲保留原設定。","Day length applies when starting a new run. Continue keeps the saved value.").to_owned()};
-            button(root,l.controls_open,tr(lang,"操作設定","Controls"),GOLD,&font);
+            button(root,l.controls_open,tr(lang,"操作設定","Controls"),MARK,&font);
             let detail=ScreenRect::new(l.detail.min.x,l.controls_open.max.y+4.0,l.detail.width(),(l.detail.max.y-l.controls_open.max.y-4.0).max(0.0));
-            bounded_label(root,detail,&text,if short{10.0}else{13.0},MUTED,&font);
+            bounded_label(root,detail,&text,if short{10.0}else{13.0},DIM,&font);
         }
         if state.page==SettingsPage::Controls { render_controls(root,&l,viewport,&state,&controls,lang,&font); }
         if state.page==SettingsPage::Performance {
             render_performance(root, &l, state.performance_section, &performance, performance_status.as_deref(), flow.get()==&GameFlow::Playing, lang, short, &font);
         }
-        label(root,l.status,if status.error.is_some(){tr(lang,"設定未能儲存，請稍後重試。","Preferences could not be saved. Please retry.")}else if status.saved{tr(lang,"設定已儲存。","Preferences saved.")}else{tr(lang,"設定即時套用，自動儲存。","Changes apply now and save automatically.")},if short{10.0}else{11.0},if status.error.is_some(){Color::srgb(1.0,0.55,0.42)}else{MUTED},&font);
-        button(root,l.reset,tr(lang,"還原本頁預設","Reset this page"),MUTED,&font);button(root,l.close,tr(lang,"完成／返回","Done / back"),GOLD,&font);
+        label(root,l.status,if status.error.is_some(){tr(lang,"設定未能儲存，請稍後重試。","Preferences could not be saved. Please retry.")}else if status.saved{tr(lang,"設定已儲存。","Preferences saved.")}else{tr(lang,"設定即時套用，自動儲存。","Changes apply now and save automatically.")},if short{10.0}else{11.0},if status.error.is_some(){Color::srgb(1.0,0.55,0.42)}else{DIM},&font);
+        button(root,l.reset,tr(lang,"還原本頁預設","Reset this page"),DIM,&font);button(root,l.close,tr(lang,"完成／返回","Done / back"),MARK,&font);
     });
     cache.0 = Some(key);
 }
@@ -1286,9 +1285,9 @@ fn render_performance(
             layout.performance_sections[i],
             title,
             if (i == 0) == (section == PerformanceSection::Display) {
-                GOLD
+                MARK
             } else {
-                MUTED
+                DIM
             },
             if short { 11.0 } else { 13.0 },
             font,
@@ -1309,7 +1308,7 @@ fn render_performance(
                 layout.performance_labels[i],
                 text,
                 if short { 10.0 } else { 12.0 },
-                PAPER,
+                TEXT,
                 font,
             );
         }
@@ -1327,9 +1326,9 @@ fn render_performance(
                 layout.profiles[i],
                 title,
                 if preferences.profile == *profile {
-                    GOLD
+                    MARK
                 } else {
-                    MUTED
+                    DIM
                 },
                 size,
                 font,
@@ -1341,9 +1340,9 @@ fn render_performance(
                 layout.frame_caps[i],
                 &cap.to_string(),
                 if preferences.frame_cap == *cap {
-                    GOLD
+                    MARK
                 } else {
-                    MUTED
+                    DIM
                 },
                 size,
                 font,
@@ -1360,9 +1359,9 @@ fn render_performance(
                 layout.render_scales[i],
                 &text,
                 if preferences.render_scale == *scale {
-                    GOLD
+                    MARK
                 } else {
-                    MUTED
+                    DIM
                 },
                 size,
                 font,
@@ -1377,7 +1376,7 @@ fn render_performance(
                 "Auto adapts to device and frame times. Heat and power saving can limit targets.\n90/120 FPS require display support; actual FPS can be lower.\nResolution scales the 3D world; UI stays sharp.",
             ),
             if short { 10.0 } else { 12.0 },
-            MUTED,
+            DIM,
             font,
         );
         return;
@@ -1387,7 +1386,7 @@ fn render_performance(
         layout.performance_summary,
         performance_summary(status, lang),
         if short { 10.0 } else { 12.0 },
-        PAPER,
+        TEXT,
         font,
         PerformanceLiveText::Summary,
     );
@@ -1399,7 +1398,7 @@ fn render_performance(
         } else {
             tr(lang, "效能浮層：關", "Performance overlay: off")
         },
-        if preferences.overlay { GOLD } else { MUTED },
+        if preferences.overlay { MARK } else { DIM },
         if short { 11.0 } else { 13.0 },
         font,
     );
@@ -1413,7 +1412,7 @@ fn render_performance(
         } else {
             tr(lang, "記錄 60 秒", "Record 60 s")
         },
-        if playing || active { GOLD } else { MUTED },
+        if playing || active { MARK } else { DIM },
         if short { 10.0 } else { 12.0 },
         font,
     );
@@ -1421,7 +1420,7 @@ fn render_performance(
         root,
         layout.export,
         tr(lang, "匯出報告", "Export report"),
-        if available { GOLD } else { MUTED },
+        if available { MARK } else { DIM },
         if short { 10.0 } else { 12.0 },
         font,
     );
@@ -1436,7 +1435,7 @@ fn render_performance(
         bottom,
         &performance_report_text(status, playing, lang),
         if short { 9.0 } else { 11.0 },
-        MUTED,
+        DIM,
         font,
         PerformanceLiveText::Report,
     );
@@ -1567,22 +1566,24 @@ fn button_sized(
     size: f32,
     font: &UiFont,
 ) {
+    // flat; the chosen option of a group is raised and framed in red
+    let chosen = color == MARK;
     root.spawn((
         Node {
             border: UiRect::all(px(1.0)),
-            border_radius: BorderRadius::all(px(5.0)),
+            border_radius: BorderRadius::all(px(RADIUS)),
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
             ..node(r)
         },
-        BackgroundColor(Color::srgb(0.12, 0.15, 0.13)),
-        BorderColor::all(color),
+        BackgroundColor(if chosen { CHOSEN } else { RAISED }),
+        BorderColor::all(if chosen { MARK } else { Color::NONE }),
     ))
     .with_children(|p| {
         p.spawn((
             Text::new(text),
             TextFont::from_font_size(FontSize::Px(size)).with_font(font.0.clone()),
-            TextColor(color),
+            TextColor(if chosen { TEXT } else { color }),
             TextLayout::justify(Justify::Center),
         ));
     });
