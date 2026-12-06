@@ -26,6 +26,7 @@ pub mod fortify;
 pub mod huaxi;
 pub mod interiors;
 pub mod landmarks;
+pub mod occlusion;
 pub mod roofs;
 pub mod street;
 pub mod taipei_paving;
@@ -266,10 +267,11 @@ pub(crate) fn material(m: &MapMaterials, k: Mat) -> Handle<StandardMaterial> {
 }
 
 /// Spawn one entity per material of `parts` under `parent`, each with `extra`.
-fn spawn_parts<B: Bundle + Clone>(
+pub(super) fn spawn_parts_cutaway<B: Bundle + Clone>(
     c: &mut ChildSpawnerCommands,
     meshes: &mut Assets<Mesh>,
     mats: &MapMaterials,
+    cutaway_mats: Option<&occlusion::CutawayMaterials>,
     parts: Parts,
     extra: B,
 ) {
@@ -289,13 +291,24 @@ fn spawn_parts<B: Bundle + Clone>(
                 .copied()
                 .map(Vec2::from_array),
         };
-        c.spawn((
-            Mesh3d(meshes.add(m.into_mesh())),
-            MeshMaterial3d(material(mats, k)),
-            geometry,
-            MapMeshMaterial(k),
-            extra.clone(),
-        ));
+        let mesh = meshes.add(m.into_mesh());
+        if let Some(cut_handle) = cutaway_mats.and_then(|cm| cm.material(k)) {
+            c.spawn((
+                Mesh3d(mesh),
+                MeshMaterial3d(cut_handle),
+                geometry,
+                MapMeshMaterial(k),
+                extra.clone(),
+            ));
+        } else {
+            c.spawn((
+                Mesh3d(mesh),
+                MeshMaterial3d(material(mats, k)),
+                geometry,
+                MapMeshMaterial(k),
+                extra.clone(),
+            ));
+        }
     }
 }
 
@@ -304,6 +317,16 @@ pub fn spawn_chunk(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     mats: &MapMaterials,
+    c: ChunkMeshes,
+) -> Entity {
+    spawn_chunk_cutaway(commands, meshes, mats, None, c)
+}
+
+fn spawn_chunk_cutaway(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    mats: &MapMaterials,
+    cutaway_mats: Option<&occlusion::CutawayMaterials>,
     c: ChunkMeshes,
 ) -> Entity {
     commands
@@ -316,7 +339,7 @@ pub fn spawn_chunk(
             Visibility::default(),
         ))
         .with_children(|root| {
-            spawn_parts(root, meshes, mats, c.merged, ());
+            spawn_parts_cutaway(root, meshes, mats, cutaway_mats, c.merged, ());
             for (id, mut b) in c.buildings {
                 // Also support callers that supply an unbatched BuildingMeshes.
                 b.merge_structure_into_roof();
@@ -326,10 +349,11 @@ pub fn spawn_chunk(
                             Mat::Wall(i) => Some(*i as usize),
                             _ => None,
                         });
-                        spawn_parts(
+                        spawn_parts_cutaway(
                             bp,
                             meshes,
                             mats,
+                            cutaway_mats,
                             b.walls,
                             (
                                 BldWalls {
@@ -340,17 +364,19 @@ pub fn spawn_chunk(
                                 Transform::default(),
                             ),
                         );
-                        spawn_parts(
+                        spawn_parts_cutaway(
                             bp,
                             meshes,
                             mats,
+                            cutaway_mats,
                             b.roof,
                             (BldRoof(id), BldStructure(id), Visibility::default()),
                         );
-                        spawn_parts(
+                        spawn_parts_cutaway(
                             bp,
                             meshes,
                             mats,
+                            cutaway_mats,
                             b.base,
                             (BldBase(id), Transform::default(), Visibility::default()),
                         );
@@ -428,6 +454,7 @@ impl Plugin for MapPlugin {
             app.insert_resource(Obstacles::new(world().clone()))
                 .add_systems(materials, (setup_map, install_combat_world));
         }
+        occlusion::install(app);
         app.add_plugins(interiors::InteriorPlugin)
             .init_resource::<MapStreaming>()
             .init_resource::<MapReady>()
@@ -444,6 +471,7 @@ impl Plugin for MapPlugin {
                     near_detail,
                     ready_check,
                     evac::update_evac,
+                    occlusion::update_occlusion_uniforms.after(crate::player::move_system_set()),
                 ),
             )
             .add_systems(
@@ -470,8 +498,14 @@ fn setup_map(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
     mut mats: ResMut<Assets<StandardMaterial>>,
+    mut cutaway_assets: Option<ResMut<Assets<occlusion::CutawayMaterial>>>,
 ) {
-    commands.insert_resource(textures::build_materials(&mut images, &mut mats));
+    let map_mats = textures::build_materials(&mut images, &mut mats);
+    if let Some(ref mut cm_assets) = cutaway_assets {
+        let cm = occlusion::CutawayMaterials::from_map_materials(&map_mats, &mats, cm_assets);
+        commands.insert_resource(cm);
+    }
+    commands.insert_resource(map_mats);
     // Sun with shadows: the Web casts them on phones too, and the long hard
     // shadows down the lanes are much of its look. Two cascades cover the ±45 m
     // the iso camera shows, like the Web's 2048 px shadow camera. Phones drop
@@ -554,6 +588,7 @@ fn stream_chunks(
     mut st: ResMut<Streamer>,
     mut meshes: ResMut<Assets<Mesh>>,
     mats: Option<Res<MapMaterials>>,
+    cutaway_mats: Option<Res<occlusion::CutawayMaterials>>,
     player: Option<Single<&Transform, With<Player>>>,
     mut stats: ResMut<MapRenderStats>,
 ) {
@@ -580,7 +615,13 @@ fn stream_chunks(
         if let Some(c) = check_ready(task) {
             st.pending.remove(&k);
             let lod = c.lod;
-            let e = spawn_chunk(&mut commands, &mut meshes, &mats, c);
+            let e = spawn_chunk_cutaway(
+                &mut commands,
+                &mut meshes,
+                &mats,
+                cutaway_mats.as_deref(),
+                c,
+            );
             if let Some((_, old)) = st.loaded.insert(k, (lod, e)) {
                 commands.entity(old).despawn();
             }
@@ -614,11 +655,13 @@ fn stream_chunks(
 }
 
 /// Lazy near layer: window units, wall clutter and rooftop shacks for buildings within ~70 m.
+#[allow(clippy::too_many_arguments)]
 fn near_detail(
     mut commands: Commands,
     mut ds: ResMut<DetailState>,
     mut meshes: ResMut<Assets<Mesh>>,
     mats: Option<Res<MapMaterials>>,
+    cutaway_mats: Option<Res<occlusion::CutawayMaterials>>,
     player: Option<Single<&Transform, With<Player>>>,
     mut stats: ResMut<MapRenderStats>,
     performance: Option<Res<crate::performance::EffectivePerformance>>,
@@ -668,17 +711,19 @@ fn near_detail(
         let e = commands
             .spawn((DetailRoot(id), Transform::default(), Visibility::default()))
             .with_children(|c| {
-                spawn_parts(
+                spawn_parts_cutaway(
                     c,
                     &mut meshes,
                     &mats,
+                    cutaway_mats.as_deref(),
                     det,
                     (BldDetail(id), Visibility::default()),
                 );
-                spawn_parts(
+                spawn_parts_cutaway(
                     c,
                     &mut meshes,
                     &mats,
+                    cutaway_mats.as_deref(),
                     roof,
                     (BldRoof(id), Visibility::default()),
                 );
@@ -705,13 +750,16 @@ pub(crate) fn exterior_blocks_camera(b: &data::Bld, p: Vec2) -> bool {
 /// The building cutaway of main.ts: a building between the camera and the player (the camera
 /// sits at +x +z) turns its walls see-through and drops its roof; the building the player is
 /// in does too, and its walls shrink to a low ring.
+#[allow(clippy::too_many_arguments)]
 fn cutaway(
     player: Option<Single<&Transform, With<Player>>>,
     mats: Option<Res<MapMaterials>>,
+    cutaway_mats: Option<Res<occlusion::CutawayMaterials>>,
     mut walls: Query<
         (
             &mut BldWalls,
-            &mut MeshMaterial3d<StandardMaterial>,
+            Option<&mut MeshMaterial3d<StandardMaterial>>,
+            Option<&mut MeshMaterial3d<occlusion::CutawayMaterial>>,
             &mut Transform,
         ),
         (Without<Player>, Without<BldBase>),
@@ -756,15 +804,24 @@ fn cutaway(
             _ => 1.0,
         }
     };
-    for (mut bw, mut mat, mut tf) in &mut walls {
+    for (mut bw, std_mat, cut_mat, mut tf) in &mut walls {
         let f = front.contains(&bw.id) || inside == Some(bw.id) || under_arcade == Some(bw.id);
         if f != bw.faded {
             bw.faded = f;
-            mat.0 = if f {
-                mats.walls_faded[bw.mat].clone()
-            } else {
-                mats.walls[bw.mat].clone()
-            };
+            if let Some(mut mat) = std_mat {
+                mat.0 = if f {
+                    mats.walls_faded[bw.mat].clone()
+                } else {
+                    mats.walls[bw.mat].clone()
+                };
+            }
+            if let (Some(mut mat), Some(cm)) = (cut_mat, cutaway_mats.as_deref()) {
+                mat.0 = if f {
+                    cm.walls_faded[bw.mat].clone()
+                } else {
+                    cm.walls[bw.mat].clone()
+                };
+            }
         }
         // v23.4 upstairs: the walls rise to the floor and stop in a low ring
         let sy = height_scale(bw.id);

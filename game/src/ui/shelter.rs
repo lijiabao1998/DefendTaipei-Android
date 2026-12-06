@@ -101,6 +101,7 @@ pub(super) enum Tone {
     Heading,
     Muted,
     Selected,
+    Context,
     Badge(ItemKind),
 }
 
@@ -378,12 +379,16 @@ fn apply_binding_labels(
     }
 }
 
-fn apply_interaction_label(frame: &mut Frame, hint: Option<&InteractionHint>) {
+fn apply_interaction_label(frame: &mut Frame, hint: Option<&InteractionHint>, lang: Language) {
     if let Some(hint) = hint.filter(|hint| !hint.label.is_empty()) {
+        let active = crate::input::context_button_label(&hint.label, lang).is_some();
         for widget in &mut frame.widgets {
             if widget.action == Some(Action::Interact) {
                 widget.text = format!("{} E", hint.label);
                 widget.font_size = 13.0;
+                if active {
+                    widget.tone = Tone::Context;
+                }
             }
         }
     }
@@ -409,6 +414,13 @@ fn widget_colors(widget: &Widget, panel: bool) -> (Color, Color, Color) {
     if widget.action.is_some() {
         if widget.tone == Tone::Selected {
             return (chosen, SIGNAL, TEXT);
+        }
+        if widget.tone == Tone::Context {
+            return (
+                Color::srgba(0.66, 0.36, 0.06, 0.90),
+                Color::srgb(0.98, 0.68, 0.22),
+                TEXT,
+            );
         }
         if !widget.enabled {
             return (off, Color::NONE, OFF);
@@ -1237,7 +1249,7 @@ pub(super) fn drive_panels(
             talk: dialogue.0.as_ref(),
         },
     );
-    apply_interaction_label(&mut frame, hint.as_deref());
+    apply_interaction_label(&mut frame, hint.as_deref(), *lang);
     apply_binding_labels(&mut frame, controls.as_deref(), *lang);
     let mut action = consumed.points.iter().find_map(|point| {
         frame.action_at(*point).or_else(|| {
@@ -1487,7 +1499,7 @@ pub(super) fn render_panels(
         } else {
             Frame::default()
         };
-    apply_interaction_label(&mut frame, hint.as_deref());
+    apply_interaction_label(&mut frame, hint.as_deref(), *lang);
     apply_binding_labels(&mut frame, controls.as_deref(), *lang);
     if cache.0 == frame && (!roots.is_empty() || frame.widgets.is_empty()) {
         return;
@@ -1866,6 +1878,7 @@ mod tests {
                 label: "Open door".to_owned(),
                 detail: String::new(),
             }),
+            Language::En,
         );
         assert_eq!(frame.widgets[0].text, "Open door E");
         assert_eq!(frame.action_at(rect.center()), Some(Action::Interact));

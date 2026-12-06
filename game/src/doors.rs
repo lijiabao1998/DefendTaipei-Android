@@ -23,7 +23,7 @@ use crate::player::{PLAYER_RADIUS, Player};
 use crate::ui::PauseOpen;
 use crate::worldplay::{ScavengeState, WorldAction, WorldNotice};
 
-pub const INTERACT_RANGE: f32 = 3.0;
+pub const INTERACT_RANGE: f32 = 3.2;
 const LEAF_WIDTH: f32 = DOOR_W - 0.06;
 const LEAF_HEIGHT: f32 = 2.34;
 const LIVE_RANGE: f32 = 48.0;
@@ -241,15 +241,27 @@ pub fn nearest_door(pos: Vec2, obstacles: &Obstacles) -> Option<DoorTarget> {
             if distance >= INTERACT_RANGE {
                 return None;
             }
-            // Test a point on the player's side of the leaf. The target door
-            // itself must not make its interaction ray appear obstructed.
+            // Test probes on the player's side of the leaf so wall jambs or 騎樓
+            // corners at oblique angles do not falsely block reachability.
             let side = if (pos - door.p).dot(door.n) < 0.0 {
                 -1.0
             } else {
                 1.0
             };
-            let approach = door.p + door.n * side * 0.22;
-            if !obstacles.los(pos, approach) {
+            let t = door.tangent();
+            let reachable = [
+                (0.22, 0.0),
+                (0.42, 0.0),
+                (0.65, 0.0),
+                (0.35, 0.24),
+                (0.35, -0.24),
+            ]
+            .into_iter()
+            .any(|(depth, offset)| {
+                let probe = door.p + door.n * (side * depth) + t * offset;
+                obstacles.los(pos, probe)
+            });
+            if !reachable {
                 return None;
             }
             Some(DoorTarget {
@@ -477,6 +489,9 @@ pub struct DoorLeaf {
 struct DoorRing;
 
 #[derive(Component)]
+struct ExitMark;
+
+#[derive(Component)]
 struct BarricadeView(u32);
 
 #[derive(Resource)]
@@ -659,15 +674,20 @@ fn leaf_mesh(home: bool) -> MeshBuf {
     mesh
 }
 
+fn exit_mark_mesh() -> MeshBuf {
+    let mut mesh = MeshBuf::default();
+    let arrow = geom::cylinder_ex(0.38, 0.01, 0.86, 4, false, 0.0, std::f32::consts::TAU);
+    mesh.add(&arrow, Mat4::IDENTITY, hex(0xffa020));
+    let stem = geom::cylinder_ex(0.09, 0.09, 0.36, 6, false, 0.0, std::f32::consts::TAU);
+    mesh.add(&stem, Mat4::from_translation(Vec3::Y * 0.56), hex(0xffc864));
+    mesh
+}
+
 fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut images: ResMut<Assets<Image>>,
 ) {
-    let mut dither = crate::map::canvas::Canvas::new(16, 16);
-    dither.fill_rect(0.0, 0.0, 16.0, 16.0, crate::map::canvas::css("#ffffff"));
-    let dither_tex = images.add(dither.to_image_dither_mask(0.3125, true));
     let art = DoorArt {
         meshes: [
             meshes.add(leaf_mesh(true).into_mesh()),
@@ -680,22 +700,22 @@ fn setup(
             ..default()
         }),
         faded: materials.add(StandardMaterial {
-            base_color_texture: Some(dither_tex),
-            alpha_mode: AlphaMode::Mask(0.5),
+            base_color: Color::srgba(1.0, 1.0, 1.0, 0.42),
+            alpha_mode: AlphaMode::Blend,
             cull_mode: Some(bevy::render::render_resource::Face::Back),
             perceptual_roughness: 0.68,
             ..default()
         }),
     };
     let mut ring = MeshBuf::default();
-    // A flat broken brass ring is readable on paving without another light.
+    // Pulsing amber threshold halo matching Web `doors.ts` (0xffb030).
     for i in 0..24 {
         let a = i as f32 * std::f32::consts::TAU / 24.0;
-        let p = Vec3::new(a.cos() * 0.94, 0.0, a.sin() * 0.94);
+        let p = Vec3::new(a.cos() * 0.96, 0.0, a.sin() * 0.96);
         ring.add(
-            &geom::cuboid(0.13, 0.012, 0.045),
+            &geom::cuboid(0.15, 0.018, 0.065),
             Mat4::from_translation(p) * Mat4::from_rotation_y(-a + std::f32::consts::FRAC_PI_2),
-            hex(0xd8b469),
+            hex(0xffb030),
         );
     }
     commands.spawn((
@@ -705,6 +725,20 @@ fn setup(
             unlit: true,
             ..default()
         })),
+        bevy::light::NotShadowCaster,
+        Transform::default(),
+        Visibility::Hidden,
+    ));
+    commands.spawn((
+        ExitMark,
+        Mesh3d(meshes.add(exit_mark_mesh().into_mesh())),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            base_color: Color::srgb(1.0, 0.64, 0.14),
+            emissive: LinearRgba::rgb(2.6, 1.15, 0.12),
+            unlit: true,
+            ..default()
+        })),
+        bevy::light::NotShadowCaster,
         Transform::default(),
         Visibility::Hidden,
     ));
@@ -719,7 +753,17 @@ fn show_doors(
     art: Res<DoorArt>,
     mut views: ResMut<DoorViews>,
     prompt: Res<DoorPrompt>,
-    player: Single<&Transform, (With<Player>, Without<DoorLeaf>, Without<DoorRing>)>,
+    guide: Option<Res<crate::worldplay::ExitGuide>>,
+    flow: Option<Res<State<GameFlow>>>,
+    player: Single<
+        &Transform,
+        (
+            With<Player>,
+            Without<DoorLeaf>,
+            Without<DoorRing>,
+            Without<ExitMark>,
+        ),
+    >,
     walls: Query<&BldWalls>,
     chunks: Query<&crate::map::Chunk>,
     mut leaves: Query<
@@ -729,11 +773,25 @@ fn show_doors(
             &mut MeshMaterial3d<StandardMaterial>,
             &mut Visibility,
         ),
-        (Without<Player>, Without<DoorRing>),
+        (Without<Player>, Without<DoorRing>, Without<ExitMark>),
     >,
     mut ring: Single<
         (&mut Transform, &mut Visibility),
-        (With<DoorRing>, Without<Player>, Without<DoorLeaf>),
+        (
+            With<DoorRing>,
+            Without<Player>,
+            Without<DoorLeaf>,
+            Without<ExitMark>,
+        ),
+    >,
+    mut exit_mark: Query<
+        (&mut Transform, &mut Visibility),
+        (
+            With<ExitMark>,
+            Without<Player>,
+            Without<DoorLeaf>,
+            Without<DoorRing>,
+        ),
     >,
 ) {
     let pos = player.translation.xz();
@@ -779,16 +837,19 @@ fn show_doors(
                 id,
                 angle: if is_open { 1.0 } else { 0.0 },
             };
-            let tf = leaf_transform(d, &mut leaf, is_open, 0.0, inside == Some(id));
+            let in_building = inside == Some(id);
+            let tf = leaf_transform(d, &mut leaf, is_open, 0.0, in_building);
             commands
                 .spawn((
                     leaf,
                     Mesh3d(art.meshes[usize::from(b.kind != "home")].clone()),
-                    MeshMaterial3d(if visible.get(&id).copied().unwrap_or(false) {
-                        art.faded.clone()
-                    } else {
-                        art.solid.clone()
-                    }),
+                    MeshMaterial3d(
+                        if visible.get(&id).copied().unwrap_or(false) && !in_building {
+                            art.faded.clone()
+                        } else {
+                            art.solid.clone()
+                        },
+                    ),
                     tf,
                     Visibility::default(),
                 ))
@@ -805,7 +866,7 @@ fn show_doors(
         } else {
             Visibility::Inherited
         };
-        mat.0 = if visible.get(&leaf.id).copied().unwrap_or(false) {
+        mat.0 = if visible.get(&leaf.id).copied().unwrap_or(false) && !in_building {
             art.faded.clone()
         } else {
             art.solid.clone()
@@ -815,10 +876,24 @@ fn show_doors(
     if let Some(target) = prompt.0 {
         **visibility = Visibility::Inherited;
         tf.translation = Vec3::new(target.position.x, 0.105, target.position.y);
-        let pulse = 1.0 + (time.elapsed_secs() * 4.0).sin() * 0.04;
+        let pulse = 1.0 + (time.elapsed_secs() * 4.0).sin() * 0.06;
         tf.scale = Vec3::splat(pulse);
     } else {
         **visibility = Visibility::Hidden;
+    }
+    let playing = flow.is_none_or(|f| f.get() == &GameFlow::Playing);
+    for (mut tf, mut visibility) in &mut exit_mark {
+        if playing
+            && guide.as_deref().is_some_and(|g| g.active)
+            && let Some(p) = guide.as_deref().and_then(|g| g.door_pos)
+        {
+            let t = time.elapsed_secs();
+            *visibility = Visibility::Inherited;
+            tf.translation = Vec3::new(p.x, 3.1 + (t * 4.5).sin() * 0.25, p.y);
+            tf.rotation = Quat::from_rotation_y(t * 2.2);
+        } else {
+            *visibility = Visibility::Hidden;
+        }
     }
 }
 
@@ -863,12 +938,12 @@ fn show_barricades(
             .with_rotation(Quat::from_rotation_y(door.n.x.atan2(door.n.y)))
             .with_scale(Vec3::new(
                 1.0,
-                if inside == Some(id) { 0.16 } else { 1.0 },
+                if inside == Some(id) { 0.88 } else { 1.0 },
                 1.0,
             ))
     };
     let material = |id| {
-        if faded.contains(&id) {
+        if faded.contains(&id) && inside != Some(id) {
             art.faded.clone()
         } else {
             art.solid.clone()
@@ -897,11 +972,16 @@ fn leaf_transform(door: Door, leaf: &mut DoorLeaf, open: bool, dt: f32, inside: 
     leaf.angle += (wanted - leaf.angle).clamp(-dt * 2.5, dt * 2.5);
     let eased = leaf.angle * leaf.angle * (3.0 - 2.0 * leaf.angle);
     let hinge = door.p - door.tangent() * (LEAF_WIDTH * 0.5);
+    let sy = if inside {
+        if open { 0.72 } else { 0.88 }
+    } else {
+        1.0
+    };
     Transform::from_xyz(hinge.x, 0.0, hinge.y)
         .with_rotation(Quat::from_rotation_y(
-            door.n.x.atan2(door.n.y) + eased * 1.62,
+            door.n.x.atan2(door.n.y) - eased * 1.62,
         ))
-        .with_scale(Vec3::new(1.0, if inside { 0.16 } else { 1.0 }, 1.0))
+        .with_scale(Vec3::new(1.0, sy, 1.0))
 }
 
 #[cfg(test)]
@@ -1255,5 +1335,33 @@ mod tests {
             "missing-tool denial must not sound like successful construction"
         );
         assert_eq!(app.world().resource::<Inventory>().count("plank"), 2);
+    }
+
+    #[test]
+    fn nearest_door_tolerates_oblique_jamb_angles() {
+        let (obstacles, id, door) = home();
+        obstacles.doors().set_open(id, false);
+        let probe = door.p - door.n * 1.1 + door.tangent() * 0.65;
+        let found = nearest_door(probe, &obstacles);
+        assert!(found.is_some_and(|d| d.id == id));
+    }
+
+    #[test]
+    fn leaf_transform_swings_outward_and_stays_readable_indoors() {
+        let door = Door {
+            p: Vec2::ZERO,
+            n: Vec2::Y,
+        };
+        let mut leaf = DoorLeaf { id: 0, angle: 1.0 };
+        let tf_closed_inside = leaf_transform(door, &mut leaf, false, 0.0, true);
+        assert!(tf_closed_inside.scale.y >= 0.70);
+        let mut open_leaf = DoorLeaf { id: 0, angle: 1.0 };
+        let tf_open = leaf_transform(door, &mut open_leaf, true, 0.0, true);
+        assert!(tf_open.scale.y >= 0.70);
+        let tip = tf_open.transform_point(Vec3::new(LEAF_WIDTH, 1.0, 0.0));
+        assert!(
+            tip.z > 0.5,
+            "open door leaf must swing outward along +door.n: {tip:?}"
+        );
     }
 }

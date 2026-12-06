@@ -1245,22 +1245,6 @@ pub fn build_materials(
         .iter()
         .map(|c| images.add(c.to_image(true, true)))
         .collect();
-    let walls_faded_t: Vec<Handle<Image>> = wall_canvases
-        .iter()
-        .map(|c| {
-            let mut copy = Canvas {
-                w: c.w,
-                h: c.h,
-                px: c.px.clone(),
-            };
-            for p in &mut copy.px {
-                p[0] = p[0] * 0.85 + 0.15 * 0.82;
-                p[1] = p[1] * 0.85 + 0.15 * 0.80;
-                p[2] = p[2] * 0.85 + 0.15 * 0.78;
-            }
-            images.add(copy.to_image_dither_mask(0.3125, true))
-        })
-        .collect();
     let mut tex = |c: Canvas| images.add(c.to_image(true, true));
     let roof_kinds = [0, 5, 1, 2, 3, 4];
     let roofs_t: Vec<Handle<Image>> = roof_kinds
@@ -1298,11 +1282,12 @@ pub fn build_materials(
             .iter()
             .map(|t| mats.add(std(Some(t.clone()), 0.95)))
             .collect(),
-        walls_faded: walls_faded_t
+        walls_faded: walls_t
             .iter()
             .map(|t| {
                 mats.add(StandardMaterial {
-                    alpha_mode: AlphaMode::Mask(0.5),
+                    base_color: Color::srgba(0.92, 0.90, 0.87, 0.24),
+                    alpha_mode: AlphaMode::Blend,
                     cull_mode: Some(bevy::render::render_resource::Face::Back),
                     ..std(Some(t.clone()), 0.9)
                 })
