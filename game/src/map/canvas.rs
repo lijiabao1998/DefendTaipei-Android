@@ -47,6 +47,7 @@ impl Canvas {
     /// RGBA8 → Image with linear-light RGB mipmaps and a mip-stable Bayer screen-door
     /// alpha mask so alpha-tested dithered wall/door fades never sort-flicker or
     /// disappear at mip distances on mobile TBDR GPUs.
+    #[allow(dead_code)]
     pub fn to_image_dither_mask(&self, keep_ratio: f32, repeat: bool) -> Image {
         const BAYER4: [[f32; 4]; 4] = [
             [0.0, 8.0, 2.0, 10.0],
