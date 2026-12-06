@@ -789,13 +789,14 @@ pub(crate) fn gun_fam(id: &str) -> GunFam {
         return gun.fam;
     }
     match id {
-        "t75p" | "qsz92" | "pistol" => GunFam::Pistol,
+        "t75p" | "qsz92" | "p220" | "pistol" => GunFam::Pistol,
         "qbu191" | "qbu88" => GunFam::Dmr,
         "t93" | "js762" => GunFam::Sniper,
-        "t75mg" | "t75saw" | "qjy88" | "qjb95" => GunFam::Lmg,
+        "t75mg" | "t75saw" | "minimi" | "qjy88" | "qjb95" => GunFam::Lmg,
         "qcw05" => GunFam::Smg,
         "qbs09" | "huntsg" => GunFam::Shotgun,
         "qbz95" => GunFam::Bullpup,
+        "kestrel" | "at4" | "jav" | "lmat" => GunFam::Launcher,
         _ => GunFam::Rifle,
     }
 }
@@ -1177,7 +1178,7 @@ fn player_fire(
                             && along > 0.0
                             && along < attack.range
                             && (to - dir * along).length() < 2.6
-                            && (attack.id == "jav"
+                            && (matches!(attack.id, "jav" | "lmat")
                                 || context.obstacles.as_deref().map_or_else(
                                     || w.shot_ray(p0, a.position(), 1.6, 1.6, 0.0) >= 1.0,
                                     |obstacles| {
@@ -1214,6 +1215,11 @@ fn player_fire(
                 kind: crate::audio::GunKind::At,
                 dist: 0.0,
                 indoor: w.building_at(p0).is_some(),
+            });
+            shots.write(Gunshot {
+                pos: ptf.translation + Vec3::Y * SHOT_FROM_H,
+                by_player: true,
+                fam: family,
             });
             context.sound.write(crate::audio::SfxEvent::ShellBoom {
                 dist: end.distance(p0),
