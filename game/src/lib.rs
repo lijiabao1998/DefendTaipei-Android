@@ -60,6 +60,7 @@ pub fn run() {
     }
     // Early marker for CI / logcat grepping (before window / GPU init).
     println!("DTPERF boot starting");
+    device::init_android_frame_thread();
     // Plan the city on its own thread while the window opens and the loading
     // screen draws (`boot`).
     boot::mark_launch();
@@ -165,7 +166,8 @@ pub fn run() {
             map::temple::TemplePlugin,
             map::landmarks::LandmarkPlugin,
             map::huaxi::HuaxiPlugin,
-        ));
+        ))
+        .add_plugins(map::taipei_paving::TaipeiPavingPlugin);
     #[cfg(not(target_os = "android"))]
     if qa_mode {
         app.add_plugins(bevy::app::ScheduleRunnerPlugin::run_loop(

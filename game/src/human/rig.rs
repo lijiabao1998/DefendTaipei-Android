@@ -6,7 +6,7 @@
 //! Geometry is merged to one mesh per joint and material (skin / cloth), like `Parts.build`.
 
 use bevy::prelude::*;
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::geom::{self, MeshBuf, hex, scale_col, trs};
 
@@ -583,9 +583,17 @@ pub fn make_rig(o: &RigOpts) -> RigModel {
     // weapon pivot in the right hand
     jt(Weapon, Some(HandR), 0.0, 0.0, 0.0);
     jt(GunInner, Some(Weapon), 0.0, 0.0, 0.0);
+    let is_melee = matches!(o.gun, "knife" | "bat" | "pipe" | "hammer");
     let mut rest_rot = [Quat::IDENTITY; JOINTS];
-    rest_rot[Weapon as usize] = Quat::from_rotation_x(PI / 2.0);
-    let (gun, muzzle) = gun_model(o.gun).map_or((None, Vec3::ZERO), |(g, m)| (Some(g), m));
+    rest_rot[Weapon as usize] =
+        Quat::from_rotation_x(if is_melee { PI / 2.0 - 0.28 } else { PI / 2.0 });
+    let (gun, muzzle) = if let Some((g, m)) = gun_model(o.gun) {
+        (Some(g), m)
+    } else if let Some(m) = melee_model(o.gun) {
+        (Some(m), Vec3::ZERO)
+    } else {
+        (None, Vec3::ZERO)
+    };
     let take = |v: Vec<MeshBuf>| -> Vec<(J, MeshBuf)> {
         v.into_iter()
             .enumerate()
@@ -926,7 +934,7 @@ fn br(w: f32, h: f32, l: f32, x: f32, y: f32, z: f32, c: u32, rx: f32) -> P {
     P::B(w, h, l, x, y, z, c, rx)
 }
 fn c(r: f32, l: f32, x: f32, y: f32, z: f32, col: u32) -> P {
-    P::C(r, l, x, y, z, col, 8)
+    P::C(r, l, x, y, z, col, 12)
 }
 fn cs(r: f32, l: f32, x: f32, y: f32, z: f32, col: u32, seg: usize) -> P {
     P::C(r, l, x, y, z, col, seg)
@@ -1211,6 +1219,72 @@ fn launcher(id: &str) -> Spec {
     )
 }
 
+/// Indigenous Taiwanese elder's side-by-side double-barrel hunting shotgun with walnut furniture.
+fn hunting_shotgun() -> Spec {
+    const WALNUT: u32 = 0x6f482a;
+    (
+        vec![
+            b(0.052, 0.056, 0.18, 0.0, 0.044, 0.01, STEEL),
+            c(0.011, 0.56, -0.011, 0.062, 0.36, STEEL),
+            c(0.011, 0.56, 0.011, 0.062, 0.36, STEEL),
+            b(0.018, 0.010, 0.52, 0.0, 0.072, 0.34, GUNM),
+            b(0.008, 0.008, 0.010, 0.0, 0.080, 0.62, BRASS),
+            b(0.052, 0.046, 0.17, 0.0, 0.036, 0.25, WALNUT),
+            br(0.030, 0.085, 0.042, 0.0, -0.025, -0.08, WALNUT, -0.55),
+            b(0.042, 0.088, 0.27, 0.0, 0.020, -0.23, WALNUT),
+            b(0.044, 0.098, 0.016, 0.0, 0.015, -0.37, BLK),
+            b(0.012, 0.016, 0.028, 0.0, 0.002, 0.0, BRASS),
+        ],
+        [0.0, 0.062, 0.65],
+    )
+}
+
+/// JGSDF Howa Type 89 5.56 mm rifle with folded steel bipod legs under the handguard.
+fn jsdf_type89() -> Spec {
+    let mut base = ar_rifle(false, 0x2e302c);
+    base.0.extend([
+        br(
+            0.008,
+            0.21,
+            0.010,
+            -0.026,
+            0.036,
+            0.35,
+            STEEL,
+            FRAC_PI_2 - 0.08,
+        ),
+        br(
+            0.008,
+            0.21,
+            0.010,
+            0.026,
+            0.036,
+            0.35,
+            STEEL,
+            FRAC_PI_2 - 0.08,
+        ),
+        b(0.022, 0.016, 0.036, -0.024, 0.056, 0.03, BLK),
+    ]);
+    base
+}
+
+/// JGSDF Type 01 LMAT olive-drab missile launcher with tan end bumpers and side CLU sight.
+fn jsdf_lmat() -> Spec {
+    const TAN: u32 = 0x6b624c;
+    (
+        vec![
+            cs(0.064, 1.02, 0.0, 0.115, 0.08, ROC_GRN, 14),
+            cs(0.076, 0.065, 0.0, 0.115, 0.59, TAN, 14),
+            cs(0.076, 0.065, 0.0, 0.115, -0.43, TAN, 14),
+            b(0.15, 0.12, 0.19, 0.115, 0.12, -0.10, ROC_GRN),
+            c(0.028, 0.045, 0.115, 0.125, -0.21, LENS),
+            br(0.028, 0.075, 0.038, 0.0, -0.005, 0.0, BLK, -0.2),
+            br(0.028, 0.070, 0.035, 0.0, 0.0, 0.22, BLK, 0.12),
+        ],
+        [0.0, 0.115, 0.62],
+    )
+}
+
 fn spec(id: &str) -> Option<Spec> {
     Some(match id {
         "pistol" | "qsz92" => pistol(BLK, DARK),
@@ -1225,13 +1299,14 @@ fn spec(id: &str) -> Option<Spec> {
         "qjy88" => lmg(true),
         "t75saw" | "minimi" => lmg(false),
         "qcw05" => smg(),
-        "qbs09" | "huntsg" => shotgun(),
+        "qbs09" => shotgun(),
+        "huntsg" => hunting_shotgun(),
         "kestrel" | "at4" | "jav" => launcher(id),
-        // v24.4 JSDF: Type 20 in coyote tan, Type 89 in black with a fixed stock, the 9 mm pistol, LMAT tube
+        // v24.4 JSDF: Type 20 in coyote tan, Type 89 with bipod, 9 mm pistol, Type 01 LMAT tube
         "type20" => ar_rifle(false, 0x6b5f47),
-        "type89" => ar_rifle(true, 0x2e302c),
+        "type89" => jsdf_type89(),
         "p220" => pistol(BLK, BLK),
-        "lmat" => launcher("jav"),
+        "lmat" => jsdf_lmat(),
         _ => return None,
     })
 }
@@ -1258,5 +1333,170 @@ pub fn gun_model(id: &str) -> Option<(MeshBuf, Vec3)> {
             }
         }
     }
+    // Dark recessed muzzle bore disc so barrels never look like solid plastic rods.
+    m.add(
+        &geom::cylinder(0.0045, 0.0045, 0.004, 10),
+        geom::at(muzzle[0], muzzle[1], muzzle[2]) * Mat4::from_rotation_x(PI / 2.0),
+        hex(0x0b0c0e),
+    );
     Some((m, Vec3::from(muzzle)))
+}
+
+/// Sculpted Rust 3D models for Taiwanese melee weapons (`knife` cleaver, turned ash `bat`,
+/// elbowed galvanized `pipe`, forged claw `hammer`). Grip sits at the hand origin along +Z.
+pub fn melee_model(id: &str) -> Option<MeshBuf> {
+    let mut m = MeshBuf::default();
+    let rot_z = Mat4::from_rotation_x(PI / 2.0);
+    match id {
+        "knife" => {
+            // Lathed hardwood handle + steel bolster + rectangular Taiwanese stainless 菜刀 blade
+            let handle = geom::lathe(
+                &[
+                    [0.004, -0.058],
+                    [0.013, -0.048],
+                    [0.0155, 0.0],
+                    [0.0135, 0.044],
+                    [0.011, 0.054],
+                ],
+                12,
+                0.0,
+                TAU,
+            );
+            m.add(&handle, rot_z, hex(0x6b4628));
+            m.add(
+                &geom::cylinder(0.014, 0.013, 0.018, 12),
+                geom::at(0.0, 0.0, 0.058) * rot_z,
+                hex(0x9aa2aa),
+            );
+            m.add(
+                &geom::cuboid(0.004, 0.082, 0.19),
+                geom::at(0.0, -0.014, 0.16),
+                hex(0xbec5cc),
+            );
+            m.add(
+                &geom::cuboid(0.0024, 0.016, 0.19),
+                geom::at(0.0, -0.049, 0.16),
+                hex(0xe4e9ee),
+            );
+            m.add(
+                &geom::cuboid(0.005, 0.006, 0.19),
+                geom::at(0.0, 0.025, 0.16),
+                hex(0x7d858d),
+            );
+            m.add(
+                &geom::cylinder(0.0045, 0.0045, 0.005, 8),
+                geom::at(0.0, 0.014, 0.236) * Mat4::from_rotation_z(PI / 2.0),
+                hex(0x222528),
+            );
+        }
+        "bat" => {
+            // Turned 14-segment ash baseball bat with pommel knob and taped grip
+            let grip = geom::lathe(
+                &[
+                    [0.002, -0.094],
+                    [0.023, -0.086],
+                    [0.021, -0.072],
+                    [0.0145, -0.062],
+                    [0.0145, 0.04],
+                    [0.0155, 0.14],
+                ],
+                14,
+                0.0,
+                TAU,
+            );
+            let barrel = geom::lathe(
+                &[
+                    [0.0155, 0.14],
+                    [0.019, 0.30],
+                    [0.026, 0.48],
+                    [0.031, 0.64],
+                    [0.030, 0.695],
+                    [0.020, 0.715],
+                    [0.002, 0.722],
+                ],
+                14,
+                0.0,
+                TAU,
+            );
+            m.add(&grip, rot_z, hex(0x222528));
+            m.add(&barrel, rot_z, hex(0xb58d59));
+            m.add(
+                &geom::cylinder(0.0215, 0.0215, 0.024, 14),
+                geom::at(0.0, 0.0, 0.36) * rot_z,
+                hex(0x4a3520),
+            );
+        }
+        "pipe" => {
+            // Galvanized steel utility pipe with cloth grip, threaded couplers & 90-deg L-elbow
+            m.add(
+                &geom::cylinder(0.016, 0.016, 0.76, 12),
+                geom::at(0.0, 0.0, 0.28) * rot_z,
+                hex(0x7d878f),
+            );
+            m.add(
+                &geom::cylinder(0.0185, 0.0185, 0.19, 12),
+                geom::at(0.0, 0.0, 0.02) * rot_z,
+                hex(0x26292c),
+            );
+            for z in [-0.09f32, 0.63] {
+                m.add(
+                    &geom::cylinder(0.020, 0.020, 0.028, 12),
+                    geom::at(0.0, 0.0, z) * rot_z,
+                    hex(0x5c646b),
+                );
+            }
+            m.add(
+                &geom::cylinder(0.023, 0.023, 0.06, 12),
+                geom::at(0.0, 0.0, 0.67) * rot_z,
+                hex(0x687178),
+            );
+            m.add(
+                &geom::cylinder(0.022, 0.022, 0.065, 12),
+                geom::at(0.0, -0.024, 0.68),
+                hex(0x687178),
+            );
+            m.add(
+                &geom::cylinder(0.014, 0.014, 0.012, 10),
+                geom::at(0.0, -0.055, 0.68),
+                hex(0x141618),
+            );
+        }
+        "hammer" => {
+            // Contoured hickory handle, rubber grip & forged claw hammer head
+            m.add(
+                &geom::cuboid(0.024, 0.032, 0.44),
+                geom::at(0.0, 0.0, 0.14),
+                hex(0x94683b),
+            );
+            m.add(
+                &geom::cuboid(0.028, 0.036, 0.19),
+                geom::at(0.0, 0.0, 0.01),
+                hex(0x1e2023),
+            );
+            m.add(
+                &geom::cuboid(0.036, 0.056, 0.052),
+                geom::at(0.0, 0.0, 0.35),
+                hex(0x383d42),
+            );
+            m.add(
+                &geom::cylinder(0.019, 0.021, 0.042, 10),
+                geom::at(0.0, -0.044, 0.35),
+                hex(0x383d42),
+            );
+            m.add(
+                &geom::cylinder(0.022, 0.022, 0.014, 10),
+                geom::at(0.0, -0.066, 0.35),
+                hex(0xa4acb4),
+            );
+            for sx in [-0.010f32, 0.010] {
+                m.add(
+                    &geom::cuboid(0.011, 0.046, 0.022),
+                    geom::at(sx, 0.046, 0.342) * Mat4::from_rotation_x(-0.45),
+                    hex(0x464c52),
+                );
+            }
+        }
+        _ => return None,
+    }
+    Some(m)
 }
