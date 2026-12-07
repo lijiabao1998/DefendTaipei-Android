@@ -608,23 +608,17 @@ mod tests {
     }
 
     #[test]
-    fn phase2_preferences_round_trip_and_haptic_cycle_work() {
+    fn phase2_preferences_round_trip_and_haptic_strength_work() {
         let dir = Temp::new();
         fs::create_dir_all(&dir.0).unwrap();
-        let mut controls = ControlPreferences::default();
-        assert!(controls.vibration);
-        assert_eq!(controls.haptic_strength, 2);
-        controls.cycle_haptic();
-        assert!(!controls.vibration);
-        assert_eq!(controls.haptic_strength, 0);
-        controls.cycle_haptic();
-        assert!(controls.vibration);
-        assert_eq!(controls.haptic_strength, 1);
-        controls.cycle_haptic();
-        assert!(controls.vibration);
-        assert_eq!(controls.haptic_strength, 2);
-        controls.cycle_haptic();
-        controls.cycle_haptic(); // haptic_strength = 1 (Light)
+        let defaults = ControlPreferences::default();
+        assert!(defaults.vibration);
+        assert_eq!(defaults.haptic_strength, 2);
+        let controls = ControlPreferences {
+            vibration: false,
+            haptic_strength: 1,
+            ..Default::default()
+        };
 
         let game = GamePreferences {
             day_hours: 2,
@@ -647,12 +641,20 @@ mod tests {
         assert!(restored.auto_open_doors);
         assert!(!restored.exit_guide_enabled);
         assert_eq!(restored.controls.haptic_strength, 1);
-        assert!(restored.controls.vibration);
+        assert!(!restored.controls.vibration);
 
         let legacy_no_haptic: ControlPreferences =
             serde_json::from_str(r#"{"vibration":false,"button_percent":110}"#).unwrap();
         let sanitized = legacy_no_haptic.sanitize();
         assert!(!sanitized.vibration);
-        assert_eq!(sanitized.haptic_strength, 0);
+        assert_eq!(sanitized.haptic_strength, 2);
+
+        for invalid in [0, 9] {
+            let bad = ControlPreferences {
+                haptic_strength: invalid,
+                ..Default::default()
+            };
+            assert_eq!(bad.sanitize().haptic_strength, 2);
+        }
     }
 }

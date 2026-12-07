@@ -83,6 +83,7 @@ pub(crate) enum SettingsAction {
     ExitGuide,
     ControlsSection(ControlsSection),
     Vibration,
+    HapticStrength(u8),
     PreviewHaptic,
     ButtonSize(u8),
     BindingsPage(bool),
@@ -417,6 +418,7 @@ pub(crate) struct ControlsLayout {
     pub vibration: ScreenRect,
     pub preview: ScreenRect,
     pub sizes: [ScreenRect; 3],
+    pub haptic_levels: [ScreenRect; 2],
     pub bindings: [ScreenRect; BINDING_ROWS],
     binding_labels: [ScreenRect; BINDING_ROWS],
     pub previous: ScreenRect,
@@ -441,11 +443,27 @@ pub(crate) fn controls_layout(layout: &SettingsLayout, viewport: Vec2) -> Contro
     let sizes = std::array::from_fn(|i| {
         ScreenRect::new(x + i as f32 * (size_w + 8.0), sizes_top, size_w, height)
     });
+    let levels_off = if short { 15.0 } else { 28.0 };
+    let levels_h = if short {
+        (bottom - sizes[0].max.y - levels_off - 4.0).clamp(22.0, 28.0)
+    } else {
+        38.0
+    };
+    let levels_top = sizes[0].max.y + levels_off;
+    let level_w = (w - 8.0) * 0.5;
+    let haptic_levels = std::array::from_fn(|i| {
+        ScreenRect::new(
+            x + i as f32 * (level_w + 8.0),
+            levels_top,
+            level_w,
+            levels_h,
+        )
+    });
     let touch_help = ScreenRect::new(
         x,
-        sizes[0].max.y + 8.0,
+        haptic_levels[0].max.y + 6.0,
         w,
-        (bottom - sizes[0].max.y - 8.0).max(0.0),
+        (bottom - haptic_levels[0].max.y - 6.0).max(0.0),
     );
     let previous = ScreenRect::new(x, top, w * 0.25, height);
     let next = ScreenRect::new(x + w * 0.75, top, w * 0.25, height);
@@ -484,6 +502,7 @@ pub(crate) fn controls_layout(layout: &SettingsLayout, viewport: Vec2) -> Contro
         previous,
         next,
         page_label,
+        haptic_levels,
         touch_help,
         key_help,
     }
@@ -515,6 +534,11 @@ fn hit_controls(
         for (index, rect) in controls.sizes.iter().enumerate() {
             if rect.contains(point) {
                 return Some(SettingsAction::ButtonSize([85, 100, 110][index]));
+            }
+        }
+        for (index, rect) in controls.haptic_levels.iter().enumerate() {
+            if rect.contains(point) {
+                return Some(SettingsAction::HapticStrength([1, 2][index]));
             }
         }
     } else {
@@ -569,15 +593,14 @@ fn render_controls(
         );
     }
     if state.controls_section == ControlsSection::Touch {
-        let haptic_label = match prefs.haptic_strength {
-            0 => tr(language, "震動回饋：關閉", "Haptics: off"),
-            1 => tr(language, "震動回饋：輕微", "Haptics: light"),
-            _ => tr(language, "震動回饋：標準", "Haptics: strong"),
-        };
         button(
             root,
             controls.vibration,
-            haptic_label,
+            if prefs.vibration {
+                tr(language, "震動回饋：開啟", "Haptics: on")
+            } else {
+                tr(language, "震動回饋：關閉", "Haptics: off")
+            },
             if prefs.vibration { MARK } else { DIM },
             font,
         );
@@ -621,18 +644,52 @@ fn render_controls(
                 font,
             );
         }
-        bounded_label(
+        let level_label_off = if short { 14.0 } else { 20.0 };
+        let level_label_h = if short { 12.0 } else { 18.0 };
+        label(
             root,
-            controls.touch_help,
-            tr(
-                language,
-                "點按攻擊或蹲低按鈕會產生短震動；裝置不支援時略過。\n載具：搖桿決定方向與倒車，按住煞車停止；點互動下車。裝甲載具可使用射擊、裝填與切換武器按鈕。",
-                "Attack and crouch taps produce short pulses when the device supports vibration.\nVehicles: steer or reverse with the pad; hold Brake to stop and tap Use to exit. Armored vehicles also have Fire, Reload and Switch buttons.",
+            ScreenRect::new(
+                controls.haptic_levels[0].min.x,
+                controls.haptic_levels[0].min.y - level_label_off,
+                layout.frame.width() - 24.0,
+                level_label_h,
             ),
-            if short { 10.0 } else { 13.0 },
-            DIM,
+            tr(language, "震動強度", "Haptic strength"),
+            if short { 10.5 } else { 12.0 },
+            TEXT,
             font,
         );
+        for (index, title) in [
+            tr(language, "輕微", "Light"),
+            tr(language, "標準", "Strong"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let active = prefs.vibration && prefs.haptic_strength == [1, 2][index];
+            button_sized(
+                root,
+                controls.haptic_levels[index],
+                title,
+                if active { MARK } else { DIM },
+                if short { 11.0 } else { 13.0 },
+                font,
+            );
+        }
+        if controls.touch_help.height() >= 18.0 {
+            bounded_label(
+                root,
+                controls.touch_help,
+                tr(
+                    language,
+                    "點按攻擊或蹲低按鈕會產生短震動；裝置不支援時略過。\n載具：搖桿決定方向與倒車，按住煞車停止；點互動下車。裝甲載具可使用射擊、裝填與切換武器按鈕。",
+                    "Attack and crouch taps produce short pulses when the device supports vibration.\nVehicles: steer or reverse with the pad; hold Brake to stop and tap Use to exit. Armored vehicles also have Fire, Reload and Switch buttons.",
+                ),
+                if short { 10.0 } else { 13.0 },
+                DIM,
+                font,
+            );
+        }
     } else {
         button(
             root,
@@ -1149,14 +1206,15 @@ pub(super) fn apply_actions(
                 println!("DTSETTINGS action=controls_section value={section:?}");
             }
             SettingsAction::Vibration => {
-                controls.cycle_haptic();
+                controls.vibration = !controls.vibration;
                 if !controls.vibration {
                     crate::device::clear_haptic_request();
                 }
-                println!(
-                    "DTSETTINGS action=vibration value={} strength={}",
-                    controls.vibration, controls.haptic_strength
-                );
+                println!("DTSETTINGS action=vibration value={}", controls.vibration);
+            }
+            SettingsAction::HapticStrength(level) if matches!(level, 1 | 2) => {
+                controls.haptic_strength = level;
+                println!("DTSETTINGS action=haptic_strength value={level}");
             }
             SettingsAction::PreviewHaptic => {
                 let queued = controls.haptic(15);
@@ -2342,6 +2400,8 @@ mod tests {
                     layout.sizes[0],
                     layout.sizes[1],
                     layout.sizes[2],
+                    layout.haptic_levels[0],
+                    layout.haptic_levels[1],
                     page.close,
                     page.reset,
                 ],
