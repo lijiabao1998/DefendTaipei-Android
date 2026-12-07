@@ -683,7 +683,13 @@ fn shelter_rows(
     rows
 }
 
-fn trade_rows(shelter: &Shelter, inventory: &Inventory, pos: [f32; 2], lang: Language) -> Vec<Row> {
+fn trade_rows(
+    shelter: &Shelter,
+    inventory: &Inventory,
+    pos: [f32; 2],
+    lang: Language,
+    barter: u8,
+) -> Vec<Row> {
     let nearby = trade_at(pos).is_some();
     let mut rows = Vec::new();
     if !nearby {
@@ -702,8 +708,8 @@ fn trade_rows(shelter: &Shelter, inventory: &Inventory, pos: [f32; 2], lang: Lan
         }
     }
     for id in TRADE_ITEMS.iter().copied().filter(|id| *id != "cig") {
-        let buy = shelter.price(id);
-        let sell = (buy - 1).max(1);
+        let buy = shelter.buy_price(id, barter);
+        let sell = shelter.sell_price(id, barter);
         rows.push(Row {
             text: format!("{} ×{}", item_name(id, lang), inventory.count(id)),
             item_kind: item(id).map(|d| d.kind),
@@ -810,6 +816,7 @@ struct PanelExtras<'a> {
     loot: Option<(&'a ScavengeSession, &'a ScavengeState)>,
     door: Option<bool>,
     talk: Option<&'a crate::dialogue::DialogueCard>,
+    selected: Option<crate::roles::SelectedRole>,
 }
 
 fn talk_rows(card: Option<&crate::dialogue::DialogueCard>) -> Vec<Row> {
@@ -958,23 +965,36 @@ fn make_frame(
         }
         y += 46.0;
     }
+    let barter = extras.selected.map_or(0, |s| s.role().skills.barter);
     let summary = match view {
-        View::Inventory => match lang {
-            Language::ZhTw => format!(
-                "負重 {:.1} kg · 飽食 {:.0} · 水分 {:.0} · 疲勞 {:.0}",
-                inventory.weight(),
-                needs.hunger,
-                needs.thirst,
-                needs.fatigue
-            ),
-            Language::En => format!(
-                "{:.1} kg · Fullness {:.0} · Hydration {:.0} · Fatigue {:.0}",
-                inventory.weight(),
-                needs.hunger,
-                needs.thirst,
-                needs.fatigue
-            ),
-        },
+        View::Inventory => {
+            let base = match lang {
+                Language::ZhTw => format!(
+                    "負重 {:.1} kg · 飽食 {:.0} · 水分 {:.0} · 疲勞 {:.0}",
+                    inventory.weight(),
+                    needs.hunger,
+                    needs.thirst,
+                    needs.fatigue
+                ),
+                Language::En => format!(
+                    "{:.1} kg · Fullness {:.0} · Hydration {:.0} · Fatigue {:.0}",
+                    inventory.weight(),
+                    needs.hunger,
+                    needs.thirst,
+                    needs.fatigue
+                ),
+            };
+            if let Some(sel) = extras.selected {
+                let role = sel.role();
+                format!(
+                    "{base}\n{} · {}",
+                    role.card_line(sel.gender, lang),
+                    role.skill_summary(lang)
+                )
+            } else {
+                base
+            }
+        }
         View::Shelter => match lang {
             Language::ZhTw => format!(
                 "心情 {} · 緊縮 ×{:.2} · 良心 {}\n{}",
@@ -991,18 +1011,29 @@ fn make_frame(
                 shelter.event
             ),
         },
-        View::Trade => match lang {
-            Language::ZhTw => format!(
-                "長樂菸 ×{} · 緊縮 ×{:.2} · 標價單位：包菸",
-                inventory.count("cig"),
-                shelter.scarcity
-            ),
-            Language::En => format!(
-                "Cigarettes ×{} · Scarcity ×{:.2} · Prices in packs",
-                inventory.count("cig"),
-                shelter.scarcity
-            ),
-        },
+        View::Trade => {
+            let base = match lang {
+                Language::ZhTw => format!(
+                    "長樂菸 ×{} · 緊縮 ×{:.2} · 標價單位：包菸",
+                    inventory.count("cig"),
+                    shelter.scarcity
+                ),
+                Language::En => format!(
+                    "Cigarettes ×{} · Scarcity ×{:.2} · Prices in packs",
+                    inventory.count("cig"),
+                    shelter.scarcity
+                ),
+            };
+            if barter > 0 {
+                let suffix = match lang {
+                    Language::ZhTw => format!("議價專長 Lv{barter}"),
+                    Language::En => format!("Barter perk Lv{barter}"),
+                };
+                format!("{base}\n{suffix}")
+            } else {
+                base
+            }
+        }
         View::Journal => tr(
             lang,
             "已收到的通報與每日紀錄。開啟面板時，世界仍在運作。",
@@ -1022,7 +1053,7 @@ fn make_frame(
     let rows = match view {
         View::Inventory => inventory_rows(inventory, campaign, lang, extras.door),
         View::Shelter => shelter_rows(shelter, inventory, pos, lang),
-        View::Trade => trade_rows(shelter, inventory, pos, lang),
+        View::Trade => trade_rows(shelter, inventory, pos, lang, barter),
         View::Moral => moral_rows(inventory, lang),
         View::Talk => talk_rows(extras.talk),
         View::Journal => journal_rows(campaign, shelter, lang),
@@ -1146,6 +1177,7 @@ pub(super) struct PanelWorld<'w, 's> {
     scavenge: ResMut<'w, ScavengeSession>,
     progress: Option<Res<'w, ScavengeState>>,
     obstacles: Option<Res<'w, crate::map::Obstacles>>,
+    selected: Option<Res<'w, crate::roles::SelectedRole>>,
 }
 
 pub(super) fn drive_panels(
@@ -1182,6 +1214,7 @@ pub(super) fn drive_panels(
         mut scavenge,
         progress,
         obstacles,
+        selected,
     } = world;
     let previous_view = state.view;
     if flow.get() != &GameFlow::Playing || pause.0 {
@@ -1247,6 +1280,7 @@ pub(super) fn drive_panels(
                     .map(|door| obstacles.doors().is_barricaded(door.id))
             }),
             talk: dialogue.0.as_ref(),
+            selected: selected.as_deref().copied(),
         },
     );
     apply_interaction_label(&mut frame, hint.as_deref(), *lang);
@@ -1348,17 +1382,19 @@ pub(super) fn drive_panels(
             }
         }
         Some(Action::Buy(id)) | Some(Action::Sell(id)) => {
-            notice.text = match shelter.barter(&mut inventory, &id, buying, pos) {
-                Ok(()) => {
-                    sound.write(SfxEvent::Ui { confirm: true });
-                    format!(
-                        "{} {}",
-                        tr(*lang, "交易完成：", "Traded:"),
-                        item_name(&id, *lang)
-                    )
-                }
-                Err(error) => error.message(*lang).to_owned(),
-            };
+            let barter_skill = selected.as_deref().map_or(0, |s| s.role().skills.barter);
+            notice.text =
+                match shelter.barter_with_skill(&mut inventory, &id, buying, pos, barter_skill) {
+                    Ok(()) => {
+                        sound.write(SfxEvent::Ui { confirm: true });
+                        format!(
+                            "{} {}",
+                            tr(*lang, "交易完成：", "Traded:"),
+                            item_name(&id, *lang)
+                        )
+                    }
+                    Err(error) => error.message(*lang).to_owned(),
+                };
         }
         Some(Action::Use(id)) => {
             world_actions.write(WorldAction::Use(id));
@@ -1439,6 +1475,7 @@ pub(super) struct PanelRenderWorld<'w> {
     obstacles: Option<Res<'w, crate::map::Obstacles>>,
     controls: Option<Res<'w, crate::input::ControlPreferences>>,
     dialogue: Option<Res<'w, crate::dialogue::Dialogue>>,
+    selected: Option<Res<'w, crate::roles::SelectedRole>>,
 }
 
 pub(super) fn render_panels(
@@ -1468,6 +1505,7 @@ pub(super) fn render_panels(
         obstacles,
         controls,
         dialogue,
+        selected,
     } = world;
     let mut frame =
         if flow.get() == &GameFlow::Playing && !pause.0 && !map.as_ref().is_some_and(|m| m.0) {
@@ -1494,6 +1532,7 @@ pub(super) fn render_panels(
                             .map(|door| obstacles.doors().is_barricaded(door.id))
                     }),
                     talk: dialogue.as_deref().and_then(|d| d.0.as_ref()),
+                    selected: selected.as_deref().copied(),
                 },
             )
         } else {
