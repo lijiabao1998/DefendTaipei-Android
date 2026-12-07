@@ -10,7 +10,7 @@ use crate::{
     performance::{
         PerformanceAction, PerformancePreferences, PerformanceProfile, PerformanceStatus,
     },
-    settings::{FlushSettings, GamePreferences, SettingsStatus},
+    settings::{CameraPreset, CutawayMode, FlushSettings, GamePreferences, SettingsStatus},
 };
 use bevy::{
     input::{
@@ -34,6 +34,12 @@ pub(crate) enum SettingsPage {
     Controls,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum GameSection {
+    #[default]
+    General,
+    DisplayAssist,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum PerformanceSection {
     #[default]
     Display,
@@ -50,6 +56,7 @@ pub(crate) struct SettingsUi {
     pub open: bool,
     pub captured: bool,
     pub page: SettingsPage,
+    pub game_section: GameSection,
     pub performance_section: PerformanceSection,
     pub controls_section: ControlsSection,
     pub bindings_page: usize,
@@ -63,14 +70,20 @@ pub(crate) enum SettingsAction {
     Open,
     Close,
     Page(SettingsPage),
+    GameSection(GameSection),
     Volume(usize, f32),
     AdjustVolume(usize, f32),
     Mute,
     Preview(AudioCategory),
     Language(Language),
     DayHours(u8),
+    CameraPreset(CameraPreset),
+    CutawayMode(CutawayMode),
+    AutoOpenDoors,
+    ExitGuide,
     ControlsSection(ControlsSection),
     Vibration,
+    HapticStrength(u8),
     PreviewHaptic,
     ButtonSize(u8),
     BindingsPage(bool),
@@ -98,6 +111,7 @@ pub(super) enum PerformanceLiveText {
 struct RenderKey {
     viewport: Vec2,
     page: SettingsPage,
+    game_section: GameSection,
     performance_section: PerformanceSection,
     performance: PerformancePreferences,
     controls: ControlPreferences,
@@ -109,6 +123,10 @@ struct RenderKey {
     report_available: bool,
     audio: AudioSettings,
     day_hours: u8,
+    camera_preset: CameraPreset,
+    cutaway_mode: CutawayMode,
+    auto_open_doors: bool,
+    exit_guide_enabled: bool,
     active_day_hours: Option<u8>,
     language: Language,
     error: Option<String>,
@@ -121,6 +139,7 @@ pub(super) struct SettingsCache(Option<RenderKey>);
 pub(crate) struct SettingsLayout {
     pub frame: ScreenRect,
     pub tabs: [ScreenRect; 3],
+    pub game_sections: [ScreenRect; 2],
     pub performance_sections: [ScreenRect; 2],
     pub profiles: [ScreenRect; 4],
     pub frame_caps: [ScreenRect; 4],
@@ -139,6 +158,11 @@ pub(crate) struct SettingsLayout {
     pub languages: [ScreenRect; 2],
     pub durations: [ScreenRect; 3],
     pub controls_open: ScreenRect,
+    pub camera_presets: [ScreenRect; 3],
+    pub cutaway_modes: [ScreenRect; 3],
+    pub auto_open: ScreenRect,
+    pub exit_guide: ScreenRect,
+    assist_help: ScreenRect,
     pub reset: ScreenRect,
     pub close: ScreenRect,
     status: ScreenRect,
@@ -200,17 +224,69 @@ pub(crate) fn settings_layout(viewport: Vec2) -> SettingsLayout {
             audition_height,
         )
     });
+    let section_h = if short { 28.0 } else { 36.0 };
+    let game_sections = std::array::from_fn(|i| {
+        ScreenRect::new(
+            x + i as f32 * (w + 8.0) * 0.5,
+            top,
+            (w - 8.0) * 0.5,
+            section_h,
+        )
+    });
+    let game_top = top + section_h + if short { 4.0 } else { 12.0 };
+    let game_content_h = (status.min.y - game_top - 4.0).max(90.0);
+    let game_row_h = game_content_h / 3.0;
+    let g_label_off = if short { 13.0 } else { 22.0 };
+    let g_btn_h = if short {
+        (game_row_h - g_label_off - 3.0).clamp(20.0, 32.0)
+    } else {
+        40.0
+    };
+    let (lang_y, dy, assist_y, controls_open_y, controls_open_h) = if short {
+        (
+            game_top + g_label_off,
+            game_top + game_row_h + g_label_off,
+            game_top + game_row_h * 2.0 + g_label_off,
+            game_top + game_row_h * 2.0 + 4.0,
+            g_btn_h,
+        )
+    } else {
+        let g_row_gap = 10.0;
+        let ly = game_top + g_label_off;
+        let d = ly + g_btn_h + g_row_gap + g_label_off;
+        let ay = d + g_btn_h + g_row_gap + g_label_off;
+        (ly, d, ay, d + g_btn_h + 14.0, 38.0)
+    };
     let languages = [
-        ScreenRect::new(x, top + 22.0, (w - 10.0) * 0.5, 40.0),
-        ScreenRect::new(x + (w + 10.0) * 0.5, top + 22.0, (w - 10.0) * 0.5, 40.0),
+        ScreenRect::new(x, lang_y, (w - 10.0) * 0.5, g_btn_h),
+        ScreenRect::new(x + (w + 10.0) * 0.5, lang_y, (w - 10.0) * 0.5, g_btn_h),
     ];
-    let dy = top + if short { 88.0 } else { 110.0 };
     let duration_w = (w - 16.0) / 3.0;
     let durations = std::array::from_fn(|i| {
-        ScreenRect::new(x + i as f32 * (duration_w + 8.0), dy, duration_w, 40.0)
+        ScreenRect::new(x + i as f32 * (duration_w + 8.0), dy, duration_w, g_btn_h)
     });
-    let detail = ScreenRect::new(x, dy + 46.0, w, (status.min.y - dy - 50.0).max(16.0));
-    let section_h = if short { 28.0 } else { 36.0 };
+    let controls_open = ScreenRect::new(x, controls_open_y, w, controls_open_h);
+    let detail = ScreenRect::new(
+        x,
+        controls_open_y,
+        w,
+        (status.min.y - controls_open_y - 2.0).max(16.0),
+    );
+    let third_w = (w - 12.0) / 3.0;
+    let camera_presets = std::array::from_fn(|i| {
+        ScreenRect::new(x + i as f32 * (third_w + 6.0), lang_y, third_w, g_btn_h)
+    });
+    let cutaway_modes = std::array::from_fn(|i| {
+        ScreenRect::new(x + i as f32 * (third_w + 6.0), dy, third_w, g_btn_h)
+    });
+    let auto_open = ScreenRect::new(x, assist_y, (w - 10.0) * 0.5, g_btn_h);
+    let exit_guide = ScreenRect::new(x + (w + 10.0) * 0.5, assist_y, (w - 10.0) * 0.5, g_btn_h);
+    let assist_help = ScreenRect::new(
+        x,
+        auto_open.max.y + 4.0,
+        w,
+        (status.min.y - auto_open.max.y - 6.0).max(0.0),
+    );
     let performance_sections = std::array::from_fn(|i| {
         ScreenRect::new(
             x + i as f32 * (w + 8.0) * 0.5,
@@ -302,15 +378,10 @@ pub(crate) fn settings_layout(viewport: Vec2) -> SettingsLayout {
         capture.width(),
         action_h,
     );
-    let controls_open = ScreenRect::new(
-        detail.min.x,
-        detail.min.y,
-        detail.width(),
-        if short { 28.0 } else { 38.0 },
-    );
     SettingsLayout {
         frame,
         tabs,
+        game_sections,
         performance_sections,
         profiles,
         frame_caps,
@@ -329,6 +400,11 @@ pub(crate) fn settings_layout(viewport: Vec2) -> SettingsLayout {
         languages,
         durations,
         controls_open,
+        camera_presets,
+        cutaway_modes,
+        auto_open,
+        exit_guide,
+        assist_help,
         reset,
         close,
         status,
@@ -342,6 +418,7 @@ pub(crate) struct ControlsLayout {
     pub vibration: ScreenRect,
     pub preview: ScreenRect,
     pub sizes: [ScreenRect; 3],
+    pub haptic_levels: [ScreenRect; 2],
     pub bindings: [ScreenRect; BINDING_ROWS],
     binding_labels: [ScreenRect; BINDING_ROWS],
     pub previous: ScreenRect,
@@ -366,11 +443,27 @@ pub(crate) fn controls_layout(layout: &SettingsLayout, viewport: Vec2) -> Contro
     let sizes = std::array::from_fn(|i| {
         ScreenRect::new(x + i as f32 * (size_w + 8.0), sizes_top, size_w, height)
     });
+    let levels_off = if short { 15.0 } else { 28.0 };
+    let levels_h = if short {
+        (bottom - sizes[0].max.y - levels_off - 4.0).clamp(22.0, 28.0)
+    } else {
+        38.0
+    };
+    let levels_top = sizes[0].max.y + levels_off;
+    let level_w = (w - 8.0) * 0.5;
+    let haptic_levels = std::array::from_fn(|i| {
+        ScreenRect::new(
+            x + i as f32 * (level_w + 8.0),
+            levels_top,
+            level_w,
+            levels_h,
+        )
+    });
     let touch_help = ScreenRect::new(
         x,
-        sizes[0].max.y + 8.0,
+        haptic_levels[0].max.y + 6.0,
         w,
-        (bottom - sizes[0].max.y - 8.0).max(0.0),
+        (bottom - haptic_levels[0].max.y - 6.0).max(0.0),
     );
     let previous = ScreenRect::new(x, top, w * 0.25, height);
     let next = ScreenRect::new(x + w * 0.75, top, w * 0.25, height);
@@ -409,6 +502,7 @@ pub(crate) fn controls_layout(layout: &SettingsLayout, viewport: Vec2) -> Contro
         previous,
         next,
         page_label,
+        haptic_levels,
         touch_help,
         key_help,
     }
@@ -440,6 +534,11 @@ fn hit_controls(
         for (index, rect) in controls.sizes.iter().enumerate() {
             if rect.contains(point) {
                 return Some(SettingsAction::ButtonSize([85, 100, 110][index]));
+            }
+        }
+        for (index, rect) in controls.haptic_levels.iter().enumerate() {
+            if rect.contains(point) {
+                return Some(SettingsAction::HapticStrength([1, 2][index]));
             }
         }
     } else {
@@ -545,18 +644,52 @@ fn render_controls(
                 font,
             );
         }
-        bounded_label(
+        let level_label_off = if short { 14.0 } else { 20.0 };
+        let level_label_h = if short { 12.0 } else { 18.0 };
+        label(
             root,
-            controls.touch_help,
-            tr(
-                language,
-                "點按攻擊或蹲低按鈕會產生短震動；裝置不支援時略過。\n載具：搖桿決定方向與倒車，按住煞車停止；點互動下車。裝甲載具可使用射擊、裝填與切換武器按鈕。",
-                "Attack and crouch taps produce short pulses when the device supports vibration.\nVehicles: steer or reverse with the pad; hold Brake to stop and tap Use to exit. Armored vehicles also have Fire, Reload and Switch buttons.",
+            ScreenRect::new(
+                controls.haptic_levels[0].min.x,
+                controls.haptic_levels[0].min.y - level_label_off,
+                layout.frame.width() - 24.0,
+                level_label_h,
             ),
-            if short { 10.0 } else { 13.0 },
-            DIM,
+            tr(language, "震動強度", "Haptic strength"),
+            if short { 10.5 } else { 12.0 },
+            TEXT,
             font,
         );
+        for (index, title) in [
+            tr(language, "輕微", "Light"),
+            tr(language, "標準", "Strong"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let active = prefs.vibration && prefs.haptic_strength == [1, 2][index];
+            button_sized(
+                root,
+                controls.haptic_levels[index],
+                title,
+                if active { MARK } else { DIM },
+                if short { 11.0 } else { 13.0 },
+                font,
+            );
+        }
+        if controls.touch_help.height() >= 18.0 {
+            bounded_label(
+                root,
+                controls.touch_help,
+                tr(
+                    language,
+                    "點按攻擊或蹲低按鈕會產生短震動；裝置不支援時略過。\n載具：搖桿決定方向與倒車，按住煞車停止；點互動下車。裝甲載具可使用射擊、裝填與切換武器按鈕。",
+                    "Attack and crouch taps produce short pulses when the device supports vibration.\nVehicles: steer or reverse with the pad; hold Brake to stop and tap Use to exit. Armored vehicles also have Fire, Reload and Switch buttons.",
+                ),
+                if short { 10.0 } else { 13.0 },
+                DIM,
+                font,
+            );
+        }
     } else {
         button(
             root,
@@ -649,6 +782,7 @@ fn hit(
     page: SettingsPage,
     point: Vec2,
     _audio: &AudioSettings,
+    game_section: GameSection,
     performance_section: PerformanceSection,
     capture_active: bool,
 ) -> Option<SettingsAction> {
@@ -692,21 +826,49 @@ fn hit(
             }
         }
     } else if page == SettingsPage::Game {
-        if layout.controls_open.contains(point) {
-            return Some(SettingsAction::Page(SettingsPage::Controls));
-        }
-        for (i, rect) in layout.languages.iter().enumerate() {
+        for (i, rect) in layout.game_sections.iter().enumerate() {
             if rect.contains(point) {
-                return Some(SettingsAction::Language(if i == 0 {
-                    Language::ZhTw
+                return Some(SettingsAction::GameSection(if i == 0 {
+                    GameSection::General
                 } else {
-                    Language::En
+                    GameSection::DisplayAssist
                 }));
             }
         }
-        for (i, rect) in layout.durations.iter().enumerate() {
-            if rect.contains(point) {
-                return Some(SettingsAction::DayHours([1, 2, 4][i]));
+        if game_section == GameSection::General {
+            if layout.controls_open.contains(point) {
+                return Some(SettingsAction::Page(SettingsPage::Controls));
+            }
+            for (i, rect) in layout.languages.iter().enumerate() {
+                if rect.contains(point) {
+                    return Some(SettingsAction::Language(if i == 0 {
+                        Language::ZhTw
+                    } else {
+                        Language::En
+                    }));
+                }
+            }
+            for (i, rect) in layout.durations.iter().enumerate() {
+                if rect.contains(point) {
+                    return Some(SettingsAction::DayHours([1, 2, 4][i]));
+                }
+            }
+        } else {
+            for (i, rect) in layout.camera_presets.iter().enumerate() {
+                if rect.contains(point) {
+                    return Some(SettingsAction::CameraPreset(CameraPreset::ALL[i]));
+                }
+            }
+            for (i, rect) in layout.cutaway_modes.iter().enumerate() {
+                if rect.contains(point) {
+                    return Some(SettingsAction::CutawayMode(CutawayMode::ALL[i]));
+                }
+            }
+            if layout.auto_open.contains(point) {
+                return Some(SettingsAction::AutoOpenDoors);
+            }
+            if layout.exit_guide.contains(point) {
+                return Some(SettingsAction::ExitGuide);
             }
         }
     } else if page == SettingsPage::Performance {
@@ -879,6 +1041,7 @@ pub(super) fn pointer_actions(
             state.page,
             point,
             &audio,
+            state.game_section,
             state.performance_section,
             performance_status
                 .as_ref()
@@ -1007,9 +1170,35 @@ pub(super) fn apply_actions(
                 println!("DTSETTINGS action=preview category={category:?}");
             }
             SettingsAction::Language(value) => *language = value,
+            SettingsAction::GameSection(section) => {
+                state.game_section = section;
+                println!("DTSETTINGS action=game_section value={section:?}");
+            }
             SettingsAction::DayHours(value) if matches!(value, 1 | 2 | 4) => {
                 preferences.day_hours = value;
                 println!("DTSETTINGS action=day_hours value={value}");
+            }
+            SettingsAction::CameraPreset(preset) => {
+                preferences.camera_preset = preset;
+                println!("DTSETTINGS action=camera_preset value={preset:?}");
+            }
+            SettingsAction::CutawayMode(mode) => {
+                preferences.cutaway_mode = mode;
+                println!("DTSETTINGS action=cutaway_mode value={mode:?}");
+            }
+            SettingsAction::AutoOpenDoors => {
+                preferences.auto_open_doors = !preferences.auto_open_doors;
+                println!(
+                    "DTSETTINGS action=auto_open_doors value={}",
+                    preferences.auto_open_doors
+                );
+            }
+            SettingsAction::ExitGuide => {
+                preferences.exit_guide_enabled = !preferences.exit_guide_enabled;
+                println!(
+                    "DTSETTINGS action=exit_guide value={}",
+                    preferences.exit_guide_enabled
+                );
             }
             SettingsAction::ControlsSection(section) => {
                 state.controls_section = section;
@@ -1022,6 +1211,10 @@ pub(super) fn apply_actions(
                     crate::device::clear_haptic_request();
                 }
                 println!("DTSETTINGS action=vibration value={}", controls.vibration);
+            }
+            SettingsAction::HapticStrength(level) if matches!(level, 1 | 2) => {
+                controls.haptic_strength = level;
+                println!("DTSETTINGS action=haptic_strength value={level}");
             }
             SettingsAction::PreviewHaptic => {
                 let queued = controls.haptic(15);
@@ -1168,6 +1361,7 @@ pub(super) fn render(
     let key = RenderKey {
         viewport,
         page: state.page,
+        game_section: state.game_section,
         performance_section: state.performance_section,
         performance: *performance,
         controls: (*controls).clone(),
@@ -1187,6 +1381,10 @@ pub(super) fn render(
                 .is_some_and(|status| status.report_available),
         audio: *audio,
         day_hours: preferences.day_hours,
+        camera_preset: preferences.camera_preset,
+        cutaway_mode: preferences.cutaway_mode,
+        auto_open_doors: preferences.auto_open_doors,
+        exit_guide_enabled: preferences.exit_guide_enabled,
         active_day_hours: if flow.get() == &GameFlow::Playing {
             campaign.map(|c| c.day_hours)
         } else {
@@ -1234,34 +1432,467 @@ pub(super) fn render(
             serde_json::json!({"viewport":[viewport.x,viewport.y],"tabs":l.tabs.map(rect),"sliders":l.sliders.map(rect),"minus":l.minus.map(rect),"plus":l.plus.map(rect),"audio_actions":l.audio_actions.map(rect),"languages":l.languages.map(rect),"durations":l.durations.map(rect),"controls_open":rect(l.controls_open),"reset":rect(l.reset),"close":rect(l.close),"performance_sections":l.performance_sections.map(rect),"profiles":l.profiles.map(rect),"frame_caps":l.frame_caps.map(rect),"render_scales":l.render_scales.map(rect),"performance_overlay":rect(l.performance_overlay),"capture":rect(l.capture),"export":rect(l.export)})
         );
     }
-    commands.spawn((SettingsRoot,Node{position_type:PositionType::Absolute,width:percent(100.0),height:percent(100.0),..default()},BackgroundColor(INK.with_alpha(0.96)),GlobalZIndex(90))).with_children(|root|{
-        root.spawn((node(l.frame),BackgroundColor(INK)));
-        label(root,ScreenRect::new(l.frame.min.x+12.0,l.frame.min.y+4.0,l.frame.width()-24.0,28.0),tr(lang,"設定","Settings"),if short{20.0}else{24.0},TEXT,&font);
-        for(i,title)in [tr(lang,"聲音","Audio"),tr(lang,"遊戲","Game"),tr(lang,"效能","Performance")].iter().enumerate(){button(root,l.tabs[i],title,if [SettingsPage::Audio,SettingsPage::Game,SettingsPage::Performance][i]==state.page || (i==1 && state.page==SettingsPage::Controls){MARK}else{DIM},&font);}
-        if state.page==SettingsPage::Audio{
-            let names=[tr(lang,"總音量","Master"),tr(lang,"音效","Effects"),tr(lang,"音樂／環境","Music / ambience"),tr(lang,"廣播音效","Radio effects")];
-            for(i,name)in names.iter().enumerate(){let value=volume(&audio,i);label(root,l.labels[i],&format!("{name}    {:.0}%",value*100.0),13.0,TEXT,&font);button(root,l.minus[i],"−",DIM,&font);button(root,l.plus[i],"+",DIM,&font);let bar=l.sliders[i];root.spawn((node(ScreenRect::new(bar.min.x,bar.min.y+15.0,bar.width(),6.0)),BackgroundColor(QUIET)));root.spawn((node(ScreenRect::new(bar.min.x,bar.min.y+15.0,bar.width()*value,6.0)),BackgroundColor(MARK)));root.spawn((node(ScreenRect::new((bar.min.x+bar.width()*value-7.0).clamp(bar.min.x,bar.max.x-14.0),bar.min.y+5.0,14.0,26.0)),BackgroundColor(TEXT)));}
-            let labels=[if audio.muted{tr(lang,"已靜音","Muted")}else{tr(lang,"靜音","Mute")},tr(lang,"音效 ▶","FX ▶"),tr(lang,"環境 ▶","Amb ▶"),tr(lang,"廣播 ▶","Radio ▶")];
-            for(i,title)in labels.iter().enumerate(){button(root,l.audio_actions[i],title,if i==0&&audio.muted{MARK}else{DIM},&font);}
-        }else if state.page==SettingsPage::Game{
-            label(root,ScreenRect::new(l.languages[0].min.x,l.languages[0].min.y-21.0,l.frame.width()-24.0,18.0),tr(lang,"介面語言","Interface language"),13.0,TEXT,&font);
-            button(root,l.languages[0],"繁體中文",if lang==Language::ZhTw{MARK}else{DIM},&font);button(root,l.languages[1],"English",if lang==Language::En{MARK}else{DIM},&font);
-            label(root,ScreenRect::new(l.durations[0].min.x,l.durations[0].min.y-22.0,l.frame.width()-24.0,20.0),tr(lang,"新遊戲：一天的現實時間（1×）","New run: real hours per day (1×)"),13.0,TEXT,&font);
-            for(i,hours)in [1,2,4].iter().enumerate(){button(root,l.durations[i],&format!("{} {}",hours,tr(lang,"小時",if *hours==1{"hour"}else{"hours"})),if preferences.day_hours==*hours{MARK}else{DIM},&font);}
-            let text=if let Some(hours)=key.active_day_hours {format!("{} {} {}。{}",tr(lang,"本局維持","This run keeps"),hours,tr(lang,"小時",if hours==1{"hour"}else{"hours"}),tr(lang,"下次出發時套用新設定。","The new value applies on your next departure."))}else{tr(lang,"日長只在開始新局時套用，繼續遊戲保留原設定。","Day length applies when starting a new run. Continue keeps the saved value.").to_owned()};
-            button(root,l.controls_open,tr(lang,"操作設定","Controls"),MARK,&font);
-            let detail=ScreenRect::new(l.detail.min.x,l.controls_open.max.y+4.0,l.detail.width(),(l.detail.max.y-l.controls_open.max.y-4.0).max(0.0));
-            bounded_label(root,detail,&text,if short{10.0}else{13.0},DIM,&font);
-        }
-        if state.page==SettingsPage::Controls { render_controls(root,&l,viewport,&state,&controls,lang,&font); }
-        if state.page==SettingsPage::Performance {
-            render_performance(root, &l, state.performance_section, &performance, performance_status.as_deref(), flow.get()==&GameFlow::Playing, lang, short, &font);
-        }
-        label(root,l.status,if status.error.is_some(){tr(lang,"設定未能儲存，請稍後重試。","Preferences could not be saved. Please retry.")}else if status.saved{tr(lang,"設定已儲存。","Preferences saved.")}else{tr(lang,"設定即時套用，自動儲存。","Changes apply now and save automatically.")},if short{10.0}else{11.0},if status.error.is_some(){Color::srgb(1.0,0.55,0.42)}else{DIM},&font);
-        button(root,l.reset,tr(lang,"還原本頁預設","Reset this page"),DIM,&font);button(root,l.close,tr(lang,"完成／返回","Done / back"),MARK,&font);
-    });
+    commands
+        .spawn((
+            SettingsRoot,
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100.0),
+                height: percent(100.0),
+                ..default()
+            },
+            BackgroundColor(INK.with_alpha(0.96)),
+            GlobalZIndex(90),
+        ))
+        .with_children(|root| {
+            root.spawn((node(l.frame), BackgroundColor(INK)));
+            label(
+                root,
+                ScreenRect::new(
+                    l.frame.min.x + 12.0,
+                    l.frame.min.y + 4.0,
+                    l.frame.width() - 24.0,
+                    28.0,
+                ),
+                tr(lang, "設定", "Settings"),
+                if short { 20.0 } else { 24.0 },
+                TEXT,
+                &font,
+            );
+            for (i, title) in [
+                tr(lang, "聲音", "Audio"),
+                tr(lang, "遊戲", "Game"),
+                tr(lang, "效能", "Performance"),
+            ]
+            .iter()
+            .enumerate()
+            {
+                button(
+                    root,
+                    l.tabs[i],
+                    title,
+                    if [
+                        SettingsPage::Audio,
+                        SettingsPage::Game,
+                        SettingsPage::Performance,
+                    ][i] == state.page
+                        || (i == 1 && state.page == SettingsPage::Controls)
+                    {
+                        MARK
+                    } else {
+                        DIM
+                    },
+                    &font,
+                );
+            }
+            if state.page == SettingsPage::Audio {
+                let names = [
+                    tr(lang, "總音量", "Master"),
+                    tr(lang, "音效", "Effects"),
+                    tr(lang, "音樂／環境", "Music / ambience"),
+                    tr(lang, "廣播音效", "Radio effects"),
+                ];
+                for (i, name) in names.iter().enumerate() {
+                    let value = volume(&audio, i);
+                    label(
+                        root,
+                        l.labels[i],
+                        &format!("{name}    {:.0}%", value * 100.0),
+                        13.0,
+                        TEXT,
+                        &font,
+                    );
+                    button(root, l.minus[i], "−", DIM, &font);
+                    button(root, l.plus[i], "+", DIM, &font);
+                    let bar = l.sliders[i];
+                    root.spawn((
+                        node(ScreenRect::new(
+                            bar.min.x,
+                            bar.min.y + 15.0,
+                            bar.width(),
+                            6.0,
+                        )),
+                        BackgroundColor(QUIET),
+                    ));
+                    root.spawn((
+                        node(ScreenRect::new(
+                            bar.min.x,
+                            bar.min.y + 15.0,
+                            bar.width() * value,
+                            6.0,
+                        )),
+                        BackgroundColor(MARK),
+                    ));
+                    root.spawn((
+                        node(ScreenRect::new(
+                            (bar.min.x + bar.width() * value - 7.0)
+                                .clamp(bar.min.x, bar.max.x - 14.0),
+                            bar.min.y + 5.0,
+                            14.0,
+                            26.0,
+                        )),
+                        BackgroundColor(TEXT),
+                    ));
+                }
+                let labels = [
+                    if audio.muted {
+                        tr(lang, "已靜音", "Muted")
+                    } else {
+                        tr(lang, "靜音", "Mute")
+                    },
+                    tr(lang, "音效 ▶", "FX ▶"),
+                    tr(lang, "環境 ▶", "Amb ▶"),
+                    tr(lang, "廣播 ▶", "Radio ▶"),
+                ];
+                for (i, title) in labels.iter().enumerate() {
+                    button(
+                        root,
+                        l.audio_actions[i],
+                        title,
+                        if i == 0 && audio.muted { MARK } else { DIM },
+                        &font,
+                    );
+                }
+            } else if state.page == SettingsPage::Game {
+                render_game(
+                    root,
+                    &l,
+                    state.game_section,
+                    &preferences,
+                    key.active_day_hours,
+                    lang,
+                    short,
+                    &font,
+                );
+            }
+            if state.page == SettingsPage::Controls {
+                render_controls(root, &l, viewport, &state, &controls, lang, &font);
+            }
+            if state.page == SettingsPage::Performance {
+                render_performance(
+                    root,
+                    &l,
+                    state.performance_section,
+                    &performance,
+                    performance_status.as_deref(),
+                    flow.get() == &GameFlow::Playing,
+                    lang,
+                    short,
+                    &font,
+                );
+            }
+            label(
+                root,
+                l.status,
+                if status.error.is_some() {
+                    tr(
+                        lang,
+                        "設定未能儲存，請稍後重試。",
+                        "Preferences could not be saved. Please retry.",
+                    )
+                } else if status.saved {
+                    tr(lang, "設定已儲存。", "Preferences saved.")
+                } else {
+                    tr(
+                        lang,
+                        "設定即時套用，自動儲存。",
+                        "Changes apply now and save automatically.",
+                    )
+                },
+                if short { 10.0 } else { 11.0 },
+                if status.error.is_some() {
+                    Color::srgb(1.0, 0.55, 0.42)
+                } else {
+                    DIM
+                },
+                &font,
+            );
+            button(
+                root,
+                l.reset,
+                tr(lang, "還原本頁預設", "Reset this page"),
+                DIM,
+                &font,
+            );
+            button(
+                root,
+                l.close,
+                tr(lang, "完成／返回", "Done / back"),
+                MARK,
+                &font,
+            );
+        });
     cache.0 = Some(key);
 }
+fn render_game(
+    root: &mut ChildSpawnerCommands,
+    layout: &SettingsLayout,
+    section: GameSection,
+    preferences: &GamePreferences,
+    active_day_hours: Option<u8>,
+    lang: Language,
+    short: bool,
+    font: &UiFont,
+) {
+    let tab_size = if short { 11.0 } else { 13.0 };
+    for (i, title) in [
+        tr(lang, "一般設定", "General"),
+        tr(lang, "視角與輔助", "Camera & Assist"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        button_sized(
+            root,
+            layout.game_sections[i],
+            title,
+            if (i == 0) == (section == GameSection::General) {
+                MARK
+            } else {
+                DIM
+            },
+            tab_size,
+            font,
+        );
+    }
+    let label_off = if short { 13.0 } else { 22.0 };
+    let label_h = if short { 11.0 } else { 18.0 };
+    let label_size = if short { 10.5 } else { 13.0 };
+    let btn_size = if short { 11.0 } else { 13.0 };
+    if section == GameSection::General {
+        label(
+            root,
+            ScreenRect::new(
+                layout.languages[0].min.x,
+                layout.languages[0].min.y - label_off,
+                layout.frame.width() - 24.0,
+                label_h,
+            ),
+            tr(lang, "介面語言", "Interface language"),
+            label_size,
+            TEXT,
+            font,
+        );
+        button_sized(
+            root,
+            layout.languages[0],
+            "繁體中文",
+            if lang == Language::ZhTw { MARK } else { DIM },
+            btn_size,
+            font,
+        );
+        button_sized(
+            root,
+            layout.languages[1],
+            "English",
+            if lang == Language::En { MARK } else { DIM },
+            btn_size,
+            font,
+        );
+        label(
+            root,
+            ScreenRect::new(
+                layout.durations[0].min.x,
+                layout.durations[0].min.y - label_off,
+                layout.frame.width() - 24.0,
+                label_h,
+            ),
+            tr(
+                lang,
+                "新遊戲：一天的現實時間（1×）",
+                "New run: real hours per day (1×)",
+            ),
+            label_size,
+            TEXT,
+            font,
+        );
+        for (i, hours) in [1, 2, 4].iter().enumerate() {
+            button_sized(
+                root,
+                layout.durations[i],
+                &format!(
+                    "{hours} {}",
+                    tr(lang, "小時", if *hours == 1 { "hour" } else { "hours" })
+                ),
+                if preferences.day_hours == *hours {
+                    MARK
+                } else {
+                    DIM
+                },
+                btn_size,
+                font,
+            );
+        }
+        button_sized(
+            root,
+            layout.controls_open,
+            tr(lang, "操作設定", "Controls"),
+            MARK,
+            btn_size,
+            font,
+        );
+        let text = if let Some(hours) = active_day_hours {
+            format!(
+                "{} {hours} {}。{}",
+                tr(lang, "本局維持", "This run keeps"),
+                tr(lang, "小時", if hours == 1 { "hour" } else { "hours" }),
+                tr(
+                    lang,
+                    "下次出發時套用新設定。",
+                    "The new value applies on your next departure."
+                )
+            )
+        } else {
+            tr(
+                lang,
+                "日長只在開始新局時套用，繼續遊戲保留原設定。",
+                "Day length applies when starting a new run. Continue keeps the saved value.",
+            )
+            .to_owned()
+        };
+        let detail = ScreenRect::new(
+            layout.detail.min.x,
+            layout.controls_open.max.y + 3.0,
+            layout.detail.width(),
+            (layout.detail.max.y - layout.controls_open.max.y - 3.0).max(0.0),
+        );
+        if detail.height() >= 12.0 {
+            bounded_label(
+                root,
+                detail,
+                &text,
+                if short { 9.5 } else { 12.5 },
+                DIM,
+                font,
+            );
+        }
+    } else {
+        label(
+            root,
+            ScreenRect::new(
+                layout.camera_presets[0].min.x,
+                layout.camera_presets[0].min.y - label_off,
+                layout.frame.width() - 24.0,
+                label_h,
+            ),
+            tr(lang, "預設鏡頭視角", "Default camera view"),
+            label_size,
+            TEXT,
+            font,
+        );
+        let preset_labels = [
+            tr(lang, "近景 1.25×", "Close 1.25×"),
+            tr(lang, "標準 1.0×", "Standard"),
+            tr(lang, "遠景 0.85×", "Far 0.85×"),
+        ];
+        for (i, preset) in CameraPreset::ALL.iter().enumerate() {
+            button_sized(
+                root,
+                layout.camera_presets[i],
+                preset_labels[i],
+                if preferences.camera_preset == *preset {
+                    MARK
+                } else {
+                    DIM
+                },
+                btn_size,
+                font,
+            );
+        }
+        label(
+            root,
+            ScreenRect::new(
+                layout.cutaway_modes[0].min.x,
+                layout.cutaway_modes[0].min.y - label_off,
+                layout.frame.width() - 24.0,
+                label_h,
+            ),
+            tr(lang, "建築遮擋透視模式", "Building occlusion cutaway"),
+            label_size,
+            TEXT,
+            font,
+        );
+        let cutaway_labels = [
+            tr(lang, "智慧開窗", "Smart circle"),
+            tr(lang, "半透明淡出", "Translucent"),
+            tr(lang, "僅室內透視", "Indoors only"),
+        ];
+        for (i, mode) in CutawayMode::ALL.iter().enumerate() {
+            button_sized(
+                root,
+                layout.cutaway_modes[i],
+                cutaway_labels[i],
+                if preferences.cutaway_mode == *mode {
+                    MARK
+                } else {
+                    DIM
+                },
+                btn_size,
+                font,
+            );
+        }
+        label(
+            root,
+            ScreenRect::new(
+                layout.auto_open.min.x,
+                layout.auto_open.min.y - label_off,
+                layout.frame.width() - 24.0,
+                label_h,
+            ),
+            tr(lang, "移動與導引輔助", "Movement & guidance assist"),
+            label_size,
+            TEXT,
+            font,
+        );
+        button_sized(
+            root,
+            layout.auto_open,
+            if preferences.auto_open_doors {
+                tr(lang, "靠近自動開門：開", "Auto-open doors: On")
+            } else {
+                tr(lang, "靠近自動開門：關", "Auto-open doors: Off")
+            },
+            if preferences.auto_open_doors {
+                MARK
+            } else {
+                DIM
+            },
+            btn_size,
+            font,
+        );
+        button_sized(
+            root,
+            layout.exit_guide,
+            if preferences.exit_guide_enabled {
+                tr(lang, "出門箭頭引導：開", "Exit guide arrow: On")
+            } else {
+                tr(lang, "出門箭頭引導：關", "Exit guide arrow: Off")
+            },
+            if preferences.exit_guide_enabled {
+                MARK
+            } else {
+                DIM
+            },
+            btn_size,
+            font,
+        );
+        if layout.assist_help.height() >= 18.0 {
+            bounded_label(
+                root,
+                layout.assist_help,
+                tr(
+                    lang,
+                    "雙指縮放仍可微調鏡頭；智慧開窗會在角色周邊圓形透視前牆與屋頂。",
+                    "Pinch/scroll still zooms anytime; Smart circle opens a cutaway window around your survivor.",
+                ),
+                if short { 9.5 } else { 12.0 },
+                DIM,
+                font,
+            );
+        }
+    }
+}
+
 fn render_performance(
     root: &mut ChildSpawnerCommands,
     layout: &SettingsLayout,
@@ -1769,6 +2400,8 @@ mod tests {
                     layout.sizes[0],
                     layout.sizes[1],
                     layout.sizes[2],
+                    layout.haptic_levels[0],
+                    layout.haptic_levels[1],
                     page.close,
                     page.reset,
                 ],
@@ -2145,10 +2778,14 @@ mod tests {
             for r in l
                 .tabs
                 .iter()
+                .chain(l.game_sections.iter())
                 .chain(l.sliders.iter())
                 .chain(l.audio_actions.iter())
                 .chain(l.languages.iter())
                 .chain(l.durations.iter())
+                .chain([&l.controls_open, &l.auto_open, &l.exit_guide])
+                .chain(l.camera_presets.iter())
+                .chain(l.cutaway_modes.iter())
                 .chain(l.performance_sections.iter())
                 .chain(l.profiles.iter())
                 .chain(l.frame_caps.iter())
@@ -2173,6 +2810,20 @@ mod tests {
                 l.audio_actions[0].max.y <= l.status.min.y,
                 "audio/status overlap {viewport:?}"
             );
+            let game_general_controls: Vec<_> = l
+                .game_sections
+                .iter()
+                .chain(l.languages.iter())
+                .chain(l.durations.iter())
+                .chain([&l.controls_open, &l.close, &l.reset])
+                .collect();
+            let game_assist_controls: Vec<_> = l
+                .game_sections
+                .iter()
+                .chain(l.camera_presets.iter())
+                .chain(l.cutaway_modes.iter())
+                .chain([&l.auto_open, &l.exit_guide, &l.close, &l.reset])
+                .collect();
             let display_controls: Vec<_> = l
                 .performance_sections
                 .iter()
@@ -2192,16 +2843,29 @@ mod tests {
                     &l.reset,
                 ])
                 .collect();
-            for controls in [&display_controls, &diagnostic_controls] {
+            for controls in [
+                &game_general_controls,
+                &game_assist_controls,
+                &display_controls,
+                &diagnostic_controls,
+            ] {
                 for (i, a) in controls.iter().enumerate() {
                     for b in controls.iter().skip(i + 1) {
                         assert!(
                             !a.intersects(**b),
-                            "performance controls overlap {viewport:?}: {a:?} {b:?}"
+                            "settings controls overlap {viewport:?}: {a:?} {b:?}"
                         );
                     }
                 }
             }
+            assert!(
+                l.controls_open.max.y <= l.status.min.y,
+                "controls_open/status overlap {viewport:?}"
+            );
+            assert!(
+                l.auto_open.max.y <= l.status.min.y && l.exit_guide.max.y <= l.status.min.y,
+                "assist/status overlap {viewport:?}"
+            );
             assert!(
                 l.render_scales[0].max.y <= l.status.min.y,
                 "performance options/status overlap {viewport:?}"
@@ -2226,6 +2890,7 @@ mod tests {
                 SettingsPage::Audio,
                 l.audio_actions[0].center(),
                 &a,
+                GameSection::General,
                 PerformanceSection::Display,
                 false
             ),
@@ -2237,10 +2902,71 @@ mod tests {
                 SettingsPage::Game,
                 l.durations[2].center(),
                 &a,
+                GameSection::General,
                 PerformanceSection::Display,
                 false
             ),
             Some(SettingsAction::DayHours(4))
+        ));
+        assert!(matches!(
+            hit(
+                &l,
+                SettingsPage::Game,
+                l.game_sections[1].center(),
+                &a,
+                GameSection::General,
+                PerformanceSection::Display,
+                false
+            ),
+            Some(SettingsAction::GameSection(GameSection::DisplayAssist))
+        ));
+        assert!(matches!(
+            hit(
+                &l,
+                SettingsPage::Game,
+                l.camera_presets[2].center(),
+                &a,
+                GameSection::DisplayAssist,
+                PerformanceSection::Display,
+                false
+            ),
+            Some(SettingsAction::CameraPreset(CameraPreset::Far))
+        ));
+        assert!(matches!(
+            hit(
+                &l,
+                SettingsPage::Game,
+                l.cutaway_modes[1].center(),
+                &a,
+                GameSection::DisplayAssist,
+                PerformanceSection::Display,
+                false
+            ),
+            Some(SettingsAction::CutawayMode(CutawayMode::Translucent))
+        ));
+        assert!(matches!(
+            hit(
+                &l,
+                SettingsPage::Game,
+                l.auto_open.center(),
+                &a,
+                GameSection::DisplayAssist,
+                PerformanceSection::Display,
+                false
+            ),
+            Some(SettingsAction::AutoOpenDoors)
+        ));
+        assert!(matches!(
+            hit(
+                &l,
+                SettingsPage::Game,
+                l.exit_guide.center(),
+                &a,
+                GameSection::DisplayAssist,
+                PerformanceSection::Display,
+                false
+            ),
+            Some(SettingsAction::ExitGuide)
         ));
         assert_eq!(volume_at(&l, 0, l.sliders[0].min.x - 100.0), 0.0);
         assert_eq!(volume_at(&l, 0, l.sliders[0].max.x + 100.0), 1.0);

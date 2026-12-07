@@ -34,10 +34,13 @@ pub(crate) enum TitlePage {
     Endings,
 }
 
+const ROLES_PER_PAGE: usize = 6;
+
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct TitleMenu {
     pub page: TitlePage,
     pub help_page: usize,
+    pub role_page: usize,
 }
 
 /// Semantic actions are shared by pointer input, keyboard input and native QA.
@@ -46,6 +49,7 @@ pub(crate) enum TitleAction {
     NewGame,
     Settings,
     Role(usize),
+    RolePage(bool),
     Gender(Gender),
     Language(Language),
     Next,
@@ -166,10 +170,18 @@ fn hit_action(menu: TitleMenu, viewport: Vec2, point: Vec2) -> Option<TitleActio
         if layout.female.contains(point) {
             return Some(TitleAction::Gender(Gender::Female));
         }
+        if layout.page_prev.contains(point) {
+            return Some(TitleAction::RolePage(false));
+        }
+        if layout.page_next.contains(point) {
+            return Some(TitleAction::RolePage(true));
+        }
         return layout
             .roles
             .iter()
             .position(|r| r.contains(point))
+            .map(|slot| menu.role_page * ROLES_PER_PAGE + slot)
+            .filter(|&index| index < ROLES.len())
             .map(TitleAction::Role);
     }
     None
@@ -210,12 +222,25 @@ pub(super) fn apply_actions(
             }
             TitleAction::NewGame if menu.page == TitlePage::Home => {
                 menu.page = TitlePage::Survivor;
+                menu.role_page =
+                    ROLES.iter().position(|r| r.id == selected.id).unwrap_or(0) / ROLES_PER_PAGE;
                 println!("DTUI action=ChooseSurvivor");
                 true
             }
             TitleAction::Role(index) if menu.page == TitlePage::Survivor && index < ROLES.len() => {
                 selected.id = ROLES[index].id;
+                menu.role_page = index / ROLES_PER_PAGE;
                 println!("DTUI action=SelectRole role={}", selected.id);
+                true
+            }
+            TitleAction::RolePage(next) if menu.page == TitlePage::Survivor => {
+                let pages = ROLES.len().div_ceil(ROLES_PER_PAGE);
+                menu.role_page = if next {
+                    (menu.role_page + 1) % pages
+                } else {
+                    (menu.role_page + pages - 1) % pages
+                };
+                println!("DTUI action=RolePage page={}", menu.role_page);
                 true
             }
             TitleAction::Gender(value) if menu.page == TitlePage::Survivor => {
@@ -323,7 +348,10 @@ pub(super) fn render(
             assets.backdrop = super::backdrop::image(images, &mut pictures, TITLE);
         }
         if matches!(menu.page, TitlePage::Survivor | TitlePage::Briefing) {
-            for (index, role) in ROLES.iter().enumerate() {
+            let page_start = menu.role_page * ROLES_PER_PAGE;
+            let page_end = (page_start + ROLES_PER_PAGE).min(ROLES.len());
+            let selected_idx = ROLES.iter().position(|r| r.id == selected.id).unwrap_or(0);
+            for index in (page_start..page_end).chain(std::iter::once(selected_idx)) {
                 if !assets
                     .portraits
                     .iter()
@@ -332,7 +360,7 @@ pub(super) fn render(
                     assets.portraits.push((
                         index,
                         selected.gender,
-                        images.add(portrait::render(role, selected.gender)),
+                        images.add(portrait::render(&ROLES[index], selected.gender)),
                     ));
                 }
             }
@@ -570,10 +598,20 @@ fn render_survivors(
 ) {
     let l = title_layout(key.viewport);
     let lang = key.language;
+    let male_label = if lang == Language::En && l.male.width() < 76.0 {
+        format!("M ({})", ROLES.len())
+    } else {
+        format!("{} ({})", Gender::Male.label(lang), ROLES.len())
+    };
+    let female_label = if lang == Language::En && l.female.width() < 76.0 {
+        format!("F ({})", ROLES.len())
+    } else {
+        format!("{} ({})", Gender::Female.label(lang), ROLES.len())
+    };
     button(
         root,
         l.male,
-        Gender::Male.label(lang),
+        &male_label,
         if key.selected.gender == Gender::Male {
             ButtonStyle::Selected
         } else {
@@ -584,7 +622,7 @@ fn render_survivors(
     button(
         root,
         l.female,
-        Gender::Female.label(lang),
+        &female_label,
         if key.selected.gender == Gender::Female {
             ButtonStyle::Selected
         } else {
@@ -592,8 +630,24 @@ fn render_survivors(
         },
         font,
     );
-    for (index, rect) in l.roles.iter().copied().enumerate() {
-        let role = &ROLES[index];
+    let total_pages = ROLES.len().div_ceil(ROLES_PER_PAGE);
+    let page = key.menu.role_page.min(total_pages.saturating_sub(1));
+    button(root, l.page_prev, "◀", ButtonStyle::Quiet, font);
+    text_center(
+        root,
+        l.page_label,
+        &format!("{}/{total_pages}", page + 1),
+        13.0,
+        TEXT,
+        font,
+    );
+    button(root, l.page_next, "▶", ButtonStyle::Quiet, font);
+    let base = page * ROLES_PER_PAGE;
+    for (slot, rect) in l.roles.iter().copied().enumerate() {
+        let index = base + slot;
+        let Some(role) = ROLES.get(index) else {
+            continue;
+        };
         let selected = key.selected.id == role.id;
         panel(root, rect, if selected { CHOSEN } else { QUIET });
         let tall = rect.height() >= 96.0;
@@ -749,7 +803,7 @@ fn profile(
     text(
         root,
         ScreenRect::new(x, y, width, trait_h),
-        survivor_trait(role, lang),
+        &survivor_trait(role, lang),
         11.0,
         TEXT,
         font,
@@ -780,77 +834,12 @@ fn profile(
     );
 }
 
-/// Native introductions describe the kit and mechanics available in this edition.
-/// The original biographies remain intact in `roles` for the future story port.
 fn native_description(role: &Role, lang: Language) -> &'static str {
-    match role.id {
-        "student" => tr(
-            lang,
-            "帶著零食與運動飲料出發，休息時恢復較快。",
-            "Snacks and a sports drink for the road. Rest restores your energy faster.",
-        ),
-        "courier" => tr(
-            lang,
-            "輕裝出發，包裡有飲水、泡麵和一把刀。",
-            "Travel light with water, instant noodles and a knife in your pack.",
-        ),
-        "nurse" => tr(
-            lang,
-            "帶著繃帶、止痛藥和急救包，治療時更有效。",
-            "Bandages, painkillers and a first aid kit. Your treatments are more effective.",
-        ),
-        "tech" => tr(
-            lang,
-            "帶著鐵鎚、鐵管和木板，蒐集避難所需要的材料。",
-            "A hammer, pipe and timber to start gathering what your shelter needs.",
-        ),
-        "jp" => tr(
-            lang,
-            "多備一顆電池，帶著乾糧和飲水踏上旅程。",
-            "A spare battery, dry food and drinking water for the journey ahead.",
-        ),
-        _ => tr(
-            lang,
-            "帶著咖啡、飲水與食物，開始在萬華求生。",
-            "Coffee, drinking water and food for your first steps through Wanhua.",
-        ),
-    }
+    role.blurb(lang)
 }
 
-/// Only traits already implemented by the native game are advertised here.
-fn survivor_trait(role: &Role, lang: Language) -> &'static str {
-    match role.id {
-        "student" => tr(
-            lang,
-            "休息恢復較快 · 背包稍大",
-            "Faster rest recovery · Larger pack",
-        ),
-        "courier" => tr(
-            lang,
-            "輕裝背包 · 開局配刀",
-            "Light pack · Starts with a knife",
-        ),
-        "nurse" => tr(
-            lang,
-            "醫療效果提升 · 急救物資",
-            "Better treatment · Medical supplies",
-        ),
-        "tech" => tr(
-            lang,
-            "工具齊備 · 自帶修繕材料",
-            "Tools and building materials",
-        ),
-        "jp" => tr(
-            lang,
-            "備用電池 · 乾糧與飲水",
-            "Spare battery · Food and water",
-        ),
-        _ => tr(
-            lang,
-            "標準背包 · 均衡補給",
-            "Standard pack · Balanced supplies",
-        ),
-    }
+fn survivor_trait(role: &Role, lang: Language) -> String {
+    role.skill_summary(lang)
 }
 
 fn render_briefing(
@@ -1162,6 +1151,15 @@ fn role_short(role: &Role, lang: Language) -> &'static str {
         "tech" => tr(lang, "水電師傅", "Technician"),
         "jp" => tr(lang, "日籍駐在員", "Expat engineer"),
         "courier" => tr(lang, "外送員", "Courier"),
+        "reservist" => tr(lang, "退伍義務役", "Reservist"),
+        "chef" => tr(lang, "夜市攤販", "Vendor"),
+        "doctor" => tr(lang, "外科醫師", "Surgeon"),
+        "mechanic" => tr(lang, "機車行老闆", "Mechanic"),
+        "reporter" => tr(lang, "新聞記者", "Reporter"),
+        "coach" => tr(lang, "健身教練", "Coach"),
+        "pharmacist" => tr(lang, "社區藥師", "Pharmacist"),
+        "droneop" => tr(lang, "無人機飛手", "Drone pilot"),
+        "mountaineer" => tr(lang, "山岳嚮導", "Mountain guide"),
         _ => role.name(lang),
     }
 }
@@ -1522,5 +1520,55 @@ mod tests {
             TitlePage::Briefing
         );
         assert!(app.world().resource::<Messages<StartGame>>().is_empty());
+    }
+
+    #[test]
+    fn survivor_pagination_cycles_eighteen_roles_across_three_pages() {
+        let viewport = Vec2::new(390.0, 844.0);
+        let layout = title_layout(viewport);
+        let mut app = app(false);
+        act(&mut app, TitleAction::NewGame);
+        assert_eq!(app.world().resource::<TitleMenu>().role_page, 0);
+
+        let next_action = hit_action(
+            *app.world().resource::<TitleMenu>(),
+            viewport,
+            layout.page_next.center(),
+        );
+        assert!(matches!(next_action, Some(TitleAction::RolePage(true))));
+        act(&mut app, next_action.unwrap());
+        assert_eq!(app.world().resource::<TitleMenu>().role_page, 1);
+
+        let pick_page2 = hit_action(
+            *app.world().resource::<TitleMenu>(),
+            viewport,
+            layout.roles[1].center(),
+        );
+        assert!(matches!(pick_page2, Some(TitleAction::Role(7))));
+        act(&mut app, pick_page2.unwrap());
+        assert_eq!(app.world().resource::<SelectedRole>().id, "police");
+
+        act(&mut app, TitleAction::RolePage(true));
+        assert_eq!(app.world().resource::<TitleMenu>().role_page, 2);
+        let pick_page3 = hit_action(
+            *app.world().resource::<TitleMenu>(),
+            viewport,
+            layout.roles[5].center(),
+        );
+        assert!(matches!(pick_page3, Some(TitleAction::Role(17))));
+        act(&mut app, pick_page3.unwrap());
+        assert_eq!(app.world().resource::<SelectedRole>().id, "mountaineer");
+
+        act(&mut app, TitleAction::Gender(Gender::Female));
+        assert_eq!(app.world().resource::<SelectedRole>().id, "mountaineer");
+        assert_eq!(
+            app.world().resource::<SelectedRole>().gender,
+            Gender::Female
+        );
+
+        act(&mut app, TitleAction::RolePage(true));
+        assert_eq!(app.world().resource::<TitleMenu>().role_page, 0);
+        act(&mut app, TitleAction::RolePage(false));
+        assert_eq!(app.world().resource::<TitleMenu>().role_page, 2);
     }
 }
