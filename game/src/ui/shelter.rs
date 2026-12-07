@@ -103,6 +103,7 @@ pub(super) enum Tone {
     Selected,
     Context,
     Badge(ItemKind),
+    ArmorBadge,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -166,6 +167,7 @@ struct Row {
     buttons: Vec<(String, Action, bool)>,
     item_kind: Option<ItemKind>,
     equipped: bool,
+    armor: bool,
 }
 
 impl Row {
@@ -175,6 +177,7 @@ impl Row {
             buttons: Vec::new(),
             item_kind: None,
             equipped: false,
+            armor: false,
         }
     }
 
@@ -184,6 +187,7 @@ impl Row {
             buttons: vec![(label.to_owned(), action, enabled)],
             item_kind: None,
             equipped: false,
+            armor: false,
         }
     }
 }
@@ -259,6 +263,17 @@ pub(super) fn item_category(kind: ItemKind, lang: Language) -> &'static str {
         ItemKind::Gun => tr(lang, "槍械", "Firearm"),
         ItemKind::Ammo => tr(lang, "彈藥", "Ammunition"),
         ItemKind::Tool => tr(lang, "工具", "Tools"),
+    }
+}
+
+pub(super) fn item_category_for(
+    definition: crate::inventory::ItemDef,
+    lang: Language,
+) -> &'static str {
+    if definition.is_armor() {
+        tr(lang, "防具", "Armor")
+    } else {
+        item_category(definition.kind, lang)
     }
 }
 
@@ -411,6 +426,9 @@ fn widget_colors(widget: &Widget, panel: bool) -> (Color, Color, Color) {
     if let Tone::Badge(kind) = widget.tone {
         return (raised, Color::NONE, item_color(kind));
     }
+    if widget.tone == Tone::ArmorBadge {
+        return (raised, Color::NONE, Color::srgb(0.49, 0.67, 0.78));
+    }
     if widget.action.is_some() {
         if widget.tone == Tone::Selected {
             return (chosen, SIGNAL, TEXT);
@@ -492,6 +510,7 @@ fn inventory_rows(
         text: tr(lang, "時間速度", "Time speed").to_owned(),
         item_kind: None,
         equipped: false,
+        armor: false,
         buttons: [1, 3, 20]
             .into_iter()
             .map(|speed| {
@@ -505,10 +524,12 @@ fn inventory_rows(
     });
     for (id, count) in inventory.stacks().iter().filter(|(_, n)| *n > 0) {
         let Some(definition) = item(id) else { continue };
-        let equipped = inventory.equipped == *id;
+        let equipped = inventory.is_equipped(id);
         let label = if equipped {
             tr(lang, "卸下", "Unequip")
-        } else if matches!(definition.kind, ItemKind::Gun | ItemKind::Melee) {
+        } else if matches!(definition.kind, ItemKind::Gun | ItemKind::Melee)
+            || definition.is_armor()
+        {
             tr(lang, "裝備", "Equip")
         } else if definition.raw || definition.id == "cstove" {
             tr(lang, "烹煮", "Cook")
@@ -527,7 +548,7 @@ fn inventory_rows(
             } else {
                 ""
             },
-            item_category(definition.kind, lang),
+            item_category_for(*definition, lang),
             definition.weight * *count as f32,
             definition.description(lang)
         );
@@ -538,6 +559,7 @@ fn inventory_rows(
         };
         row.item_kind = Some(definition.kind);
         row.equipped = equipped;
+        row.armor = definition.is_armor();
         rows.push(row);
     }
     if inventory.stacks().iter().all(|(_, count)| *count == 0) {
@@ -710,10 +732,12 @@ fn trade_rows(
     for id in TRADE_ITEMS.iter().copied().filter(|id| *id != "cig") {
         let buy = shelter.buy_price(id, barter);
         let sell = shelter.sell_price(id, barter);
+        let def = item(id);
         rows.push(Row {
             text: format!("{} ×{}", item_name(id, lang), inventory.count(id)),
-            item_kind: item(id).map(|d| d.kind),
+            item_kind: def.map(|d| d.kind),
             equipped: false,
+            armor: def.is_some_and(|d| d.is_armor()),
             buttons: vec![
                 (
                     format!("{} {}", tr(lang, "買", "Buy"), buy),
@@ -968,16 +992,25 @@ fn make_frame(
     let barter = extras.selected.map_or(0, |s| s.role().skills.barter);
     let summary = match view {
         View::Inventory => {
+            let armor_pct = (inventory.armor_reduction() * 100.0).round() as u32;
+            let armor_text = if armor_pct > 0 {
+                match lang {
+                    Language::ZhTw => format!(" · 防護 -{armor_pct}%"),
+                    Language::En => format!(" · Armor -{armor_pct}%"),
+                }
+            } else {
+                String::new()
+            };
             let base = match lang {
                 Language::ZhTw => format!(
-                    "負重 {:.1} kg · 飽食 {:.0} · 水分 {:.0} · 疲勞 {:.0}",
+                    "負重 {:.1} kg · 飽食 {:.0} · 水分 {:.0} · 疲勞 {:.0}{armor_text}",
                     inventory.weight(),
                     needs.hunger,
                     needs.thirst,
                     needs.fatigue
                 ),
                 Language::En => format!(
-                    "{:.1} kg · Fullness {:.0} · Hydration {:.0} · Fatigue {:.0}",
+                    "{:.1} kg · Fullness {:.0} · Hydration {:.0} · Fatigue {:.0}{armor_text}",
                     inventory.weight(),
                     needs.hunger,
                     needs.thirst,
@@ -1069,12 +1102,21 @@ fn make_frame(
         ));
         let badge_w = if row.item_kind.is_some() { 42.0 } else { 0.0 };
         if let Some(kind) = row.item_kind {
+            let badge = if row.armor {
+                tr(lang, "甲", "AR")
+            } else {
+                item_badge(kind, lang)
+            };
             frame.text(
                 ScreenRect::new(x + 5.0, y + 8.0, 32.0, 32.0),
-                item_badge(kind, lang).to_owned(),
+                badge.to_owned(),
                 13.0,
             );
-            frame.tone(Tone::Badge(kind));
+            frame.tone(if row.armor {
+                Tone::ArmorBadge
+            } else {
+                Tone::Badge(kind)
+            });
         }
         let text_x = x + badge_w + 3.0;
         let text_w = (width - action_width - badge_w - 10.0).max(1.0);
@@ -1608,11 +1650,13 @@ pub(super) fn render_panels(
                     TextFont::from_font_size(FontSize::Px(widget.font_size))
                         .with_font(font.0.clone()),
                     TextColor(text_color),
-                    TextLayout::justify(if button || matches!(widget.tone, Tone::Badge(_)) {
-                        Justify::Center
-                    } else {
-                        Justify::Left
-                    }),
+                    TextLayout::justify(
+                        if button || matches!(widget.tone, Tone::Badge(_) | Tone::ArmorBadge) {
+                            Justify::Center
+                        } else {
+                            Justify::Left
+                        },
+                    ),
                 ));
             }
         });

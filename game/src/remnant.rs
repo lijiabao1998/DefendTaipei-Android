@@ -383,6 +383,8 @@ fn roc_rig(k: usize) -> RigOpts {
         pack: None,
         outfit: "",
         gun: WEAPONS[k],
+        helmet: "",
+        vest: "",
     }
 }
 
