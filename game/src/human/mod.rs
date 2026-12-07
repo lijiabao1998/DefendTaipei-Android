@@ -64,6 +64,8 @@ fn player_opts(sel: SelectedRole) -> RigOpts {
         pack: None,
         outfit: role.id,
         gun: "",
+        helmet: "",
+        vest: "",
     }
 }
 
@@ -223,8 +225,8 @@ fn setup(
             ..default()
         }),
         gun: mats.add(StandardMaterial {
-            perceptual_roughness: 0.5,
-            metallic: 0.3,
+            perceptual_roughness: 0.40,
+            metallic: 0.42,
             ..default()
         }),
         cache: HashMap::new(),
@@ -416,6 +418,7 @@ fn soldier_gun(id: &str) -> &'static str {
         "pistol" => "pistol",
         "qsz92" => "qsz92",
         "t75p" => "t75p",
+        "glock19" => "glock19",
         "p220" => "p220",
         "rifle" => "rifle",
         "qbz191" => "qbz191",
@@ -424,12 +427,17 @@ fn soldier_gun(id: &str) -> &'static str {
         "qbu88" => "qbu88",
         "t91" => "t91",
         "t65k2" => "t65k2",
+        "xt112" => "xt112",
         "t93" => "t93",
+        "t108" => "t108",
         "t75saw" => "t75saw",
         "minimi" => "minimi",
         "qjy88" => "qjy88",
         "qcw05" => "qcw05",
+        "t77" => "t77",
+        "mp5" => "mp5",
         "qbs09" => "qbs09",
+        "m870" => "m870",
         "huntsg" => "huntsg",
         "type20" => "type20",
         "type89" => "type89",
@@ -465,13 +473,21 @@ fn player_look(
 ) {
     for mut h in &mut q {
         let mut o = player_opts(*sel);
-        o.gun = inventory
-            .as_deref()
-            .and_then(|bag| {
-                crate::inventory::item(&bag.equipped)
-                    .filter(|d| d.kind.is_weapon() && bag.count(d.id) > 0)
-            })
-            .map_or("", |d| d.id);
+        if let Some(bag) = inventory.as_deref() {
+            o.gun = crate::inventory::item(&bag.equipped)
+                .filter(|d| d.kind.is_weapon() && bag.count(d.id) > 0)
+                .map_or("", |d| d.id);
+            o.helmet = crate::inventory::item(&bag.helmet)
+                .filter(|d| {
+                    d.armor_slot == Some(crate::inventory::ArmorSlot::Helmet) && bag.count(d.id) > 0
+                })
+                .map_or("", |d| d.id);
+            o.vest = crate::inventory::item(&bag.vest)
+                .filter(|d| {
+                    d.armor_slot == Some(crate::inventory::ArmorSlot::Vest) && bag.count(d.id) > 0
+                })
+                .map_or("", |d| d.id);
+        }
         if h.opts != o {
             h.opts = o;
         }
@@ -883,6 +899,8 @@ fn spawn_civilians(mut commands: Commands) {
             pack: (lcg(&mut seed) < 0.2).then_some(0x2f3a2a),
             outfit: "",
             gun: "",
+            helmet: "",
+            vest: "",
         };
         commands.spawn((
             Humanoid {
@@ -954,21 +972,37 @@ mod tests {
 
     #[test]
     fn all_melee_and_firearm_models_build_valid_geometry() {
-        for melee in ["knife", "bat", "pipe", "hammer"] {
-            let buf = rig::melee_model(melee)
-                .unwrap_or_else(|| panic!("missing melee_model for {melee}"));
-            assert!(!buf.is_empty(), "{melee} mesh should not be empty");
-            assert_eq!(buf.idx.len() % 3, 0);
-            assert!(buf.idx.iter().all(|&i| (i as usize) < buf.pos.len()));
-        }
         for def in crate::inventory::ITEMS {
-            if def.kind == crate::inventory::ItemKind::Gun {
-                let (buf, _) = rig::gun_model(def.id)
-                    .unwrap_or_else(|| panic!("missing gun_model for {}", def.id));
-                assert!(!buf.is_empty(), "{} mesh should not be empty", def.id);
-                assert_eq!(buf.idx.len() % 3, 0);
-                assert!(buf.idx.iter().all(|&i| (i as usize) < buf.pos.len()));
+            match def.kind {
+                crate::inventory::ItemKind::Melee => {
+                    let buf = rig::melee_model(def.id)
+                        .unwrap_or_else(|| panic!("missing melee_model for {}", def.id));
+                    assert!(!buf.is_empty(), "{} mesh should not be empty", def.id);
+                    assert_eq!(buf.idx.len() % 3, 0);
+                    assert!(buf.idx.iter().all(|&i| (i as usize) < buf.pos.len()));
+                }
+                crate::inventory::ItemKind::Gun => {
+                    let (buf, _) = rig::gun_model(def.id)
+                        .unwrap_or_else(|| panic!("missing gun_model for {}", def.id));
+                    assert!(!buf.is_empty(), "{} mesh should not be empty", def.id);
+                    assert_eq!(buf.idx.len() % 3, 0);
+                    assert!(buf.idx.iter().all(|&i| (i as usize) < buf.pos.len()));
+                }
+                _ => {}
             }
+        }
+        for (helmet, vest) in [
+            ("mhelmet", "pvest"),
+            ("helmet", "vest"),
+            ("rochelm", "rocvest"),
+        ] {
+            let mut opts = player_opts(SelectedRole::default());
+            opts.helmet = helmet;
+            opts.vest = vest;
+            opts.gun = "xt112";
+            let model = rig::make_rig(&opts);
+            assert!(model.gun.is_some());
+            assert!(!model.cloth.is_empty());
         }
     }
 }
