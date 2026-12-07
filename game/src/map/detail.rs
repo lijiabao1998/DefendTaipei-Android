@@ -84,6 +84,19 @@ impl WindowKit {
             }
             gs.push(bx(w, 0.02, d, 0.0, h / 2.0, d / 2.0));
             gs.push(bx(w, 0.02, d, 0.0, -h / 2.0, d / 2.0));
+            // Taiwanese apartment recessed lower flower-pot shelf tray (`花盆架`)
+            gs.push(bx(w + 0.04, 0.022, 0.022, 0.0, -h / 2.0 + 0.14, d + 0.07));
+            gs.push(bx(w, 0.018, 0.08, 0.0, -h / 2.0 + 0.025, d + 0.035));
+            for sx in [-1.0f32, 1.0] {
+                gs.push(bx(
+                    0.022,
+                    0.022,
+                    0.08,
+                    sx * w * 0.5,
+                    -h / 2.0 + 0.14,
+                    d + 0.035,
+                ));
+            }
             match pat {
                 0 => {
                     let mut x = -w / 2.0 + 0.12;
@@ -91,6 +104,7 @@ impl WindowKit {
                         gs.push(bx(0.016, h, 0.016, x, 0.0, d));
                         x += 0.12;
                     }
+                    gs.push(bx(w, 0.020, 0.018, 0.0, 0.0, d));
                 }
                 1 => {
                     let mut x = -w / 2.0 + 0.15;
@@ -102,6 +116,12 @@ impl WindowKit {
                     while y < h / 2.0 {
                         gs.push(bx(w, 0.016, 0.016, 0.0, y, d));
                         y += 0.3;
+                    }
+                    for sx in [-1.0f32, 1.0] {
+                        gs.push(geom::cuboid(0.016, 0.28, 0.016).transformed(
+                            geom::at(sx * (w * 0.5 - 0.12), h * 0.5 - 0.12, d)
+                                * Mat4::from_rotation_z(sx * 0.785),
+                        ));
                     }
                 }
                 2 => {
@@ -115,6 +135,7 @@ impl WindowKit {
                             gs.push(g);
                         }
                     }
+                    gs.push(bx(w, 0.020, 0.018, 0.0, 0.0, d));
                 }
                 _ => {
                     let mut x = -w / 2.0 + 0.1;
@@ -122,6 +143,7 @@ impl WindowKit {
                         gs.push(bx(0.016, h, 0.016, x, 0.0, d));
                         x += 0.1;
                     }
+                    gs.push(bx(w, 0.018, 0.018, 0.0, -h / 2.0 + 0.28, d));
                     for k in 0..4 {
                         let g = geom::torus(0.16, 0.012, 4, 14, std::f32::consts::TAU).transformed(
                             geom::at(
@@ -136,6 +158,22 @@ impl WindowKit {
             }
             merge(gs)
         };
+        let mut awn_parts = vec![
+            geom::cuboid(WW + 0.5, 0.022, 0.56)
+                .transformed(Mat4::from_rotation_x(0.35) * geom::at(0.0, 0.0, 0.27)),
+            geom::cuboid(WW + 0.52, 0.036, 0.018)
+                .transformed(Mat4::from_rotation_x(0.35) * geom::at(0.0, -0.014, 0.55)),
+        ];
+        for i in -3..=3 {
+            awn_parts.push(
+                geom::cuboid(0.038, 0.028, 0.56).transformed(
+                    Mat4::from_rotation_x(0.35) * geom::at(i as f32 * 0.32, 0.018, 0.27),
+                ),
+            );
+        }
+        for sx in [-1.0f32, 1.0] {
+            awn_parts.push(bx(0.024, 0.024, 0.48, sx * (WW * 0.44), -0.10, 0.24));
+        }
         Self {
             reveal: geom::plane(WW + 0.24, WH + 0.24).transformed(geom::at(0.0, 0.0, 0.012)),
             // A raised masonry opening makes the sash sit in a real 22 cm-deep reveal.
@@ -155,11 +193,27 @@ impl WindowKit {
                 bx(0.8, 0.03, 0.55, 0.0, -0.27, 0.25),
                 bx(0.03, 0.03, 0.55, -0.3, -0.3, 0.25),
                 bx(0.03, 0.03, 0.55, 0.3, -0.3, 0.25),
+                // L-shaped wall mounting brackets + diagonal braces
+                bx(0.03, 0.32, 0.03, -0.3, -0.43, 0.02),
+                bx(0.03, 0.32, 0.03, 0.3, -0.43, 0.02),
+                geom::cuboid(0.028, 0.42, 0.028)
+                    .transformed(geom::at(-0.3, -0.41, 0.22) * Mat4::from_rotation_x(-0.88)),
+                geom::cuboid(0.028, 0.42, 0.028)
+                    .transformed(geom::at(0.3, -0.41, 0.22) * Mat4::from_rotation_x(-0.88)),
+                // Insulated refrigerant conduit & PVC condensate drain stub
+                geom::cylinder(0.022, 0.022, 0.40, 8).transformed(geom::at(-0.40, 0.04, 0.14)),
+                bx(0.046, 0.044, 0.16, -0.39, 0.24, 0.08),
+                geom::cylinder(0.012, 0.012, 0.16, 6).transformed(geom::at(-0.36, -0.34, 0.12)),
             ]),
-            ac_grill: geom::cylinder(0.17, 0.17, 0.01, 12)
-                .transformed(geom::at(0.12, 0.0, 0.502) * Mat4::from_rotation_x(FRAC_PI_2)),
-            awn: geom::cuboid(WW + 0.5, 0.025, 0.55)
-                .transformed(Mat4::from_rotation_x(0.35) * geom::at(0.0, 0.0, 0.27)),
+            ac_grill: merge(vec![
+                geom::cylinder(0.17, 0.17, 0.01, 12)
+                    .transformed(geom::at(0.12, 0.0, 0.502) * Mat4::from_rotation_x(FRAC_PI_2)),
+                geom::cylinder(0.055, 0.055, 0.016, 10)
+                    .transformed(geom::at(0.12, 0.0, 0.506) * Mat4::from_rotation_x(FRAC_PI_2)),
+                bx(0.32, 0.014, 0.012, 0.12, 0.0, 0.506),
+                bx(0.014, 0.32, 0.012, 0.12, 0.0, 0.506),
+            ]),
+            awn: merge(awn_parts),
             board: merge(vec![
                 bx(WW + 0.1, 0.22, 0.03, 0.0, 0.35, 0.06),
                 bx(WW + 0.1, 0.22, 0.03, 0.0, -0.05, 0.06),
