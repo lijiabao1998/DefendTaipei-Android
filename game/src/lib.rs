@@ -167,7 +167,10 @@ pub fn run() {
             map::landmarks::LandmarkPlugin,
             map::huaxi::HuaxiPlugin,
         ))
-        .add_plugins(map::taipei_paving::TaipeiPavingPlugin);
+        .add_plugins((
+            map::taipei_paving::TaipeiPavingPlugin,
+            map::taipei_streetscape::TaipeiStreetscapePlugin,
+        ));
     #[cfg(not(target_os = "android"))]
     if qa_mode {
         app.add_plugins(bevy::app::ScheduleRunnerPlugin::run_loop(
