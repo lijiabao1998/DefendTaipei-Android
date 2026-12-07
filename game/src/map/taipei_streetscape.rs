@@ -907,8 +907,12 @@ fn add_taipei_curb_prop(
     }
 }
 
-/// 6. Warm crimson Taiwan lanterns hung under commercial shophouse arcades (y = 2.95..3.30 m).
-fn add_arcade_lanterns(out: &mut ChunkStreetscapeMeshes, w: &WorldData, key: ChunkKey) {
+/// 6. Warm crimson Taiwan lanterns hung under commercial arcades + corrugated rain awnings (`波浪遮雨棚`) over residential/shop doorways.
+fn add_shopfront_awnings_and_lanterns(
+    out: &mut ChunkStreetscapeMeshes,
+    w: &WorldData,
+    key: ChunkKey,
+) {
     let lantern_body = lathe(
         &[
             [0.01, -0.14],
@@ -923,57 +927,98 @@ fn add_arcade_lanterns(out: &mut ChunkStreetscapeMeshes, w: &WorldData, key: Chu
         0.0,
         TAU,
     );
+    const AWN_PALETTE: [(u32, u32); 4] = [
+        (0x28664e, 0xeae8de),
+        (0x2b5a8a, 0xeae8de),
+        (0x8e3329, 0xf0e4cf),
+        (0x4b6a78, 0xdce2e4),
+    ];
     for b in &w.blds {
         if w.is_replaced(b.id)
             || ChunkKey::of(b.c) != key
-            || b.arcade.is_none()
-            || !matches!(b.kind, "store" | "pharmacy")
+            || matches!(b.kind, "temple" | "landmark")
         {
             continue;
         }
         let Some(door) = b.door else { continue };
         let h = hash_u32(b.id);
-        if !h.is_multiple_of(3) {
-            continue;
-        }
         let tangent = door.tangent();
-        let out_pos = door.p + door.n * 2.8;
-        for sx in [-1.15f32, 1.15] {
-            let p = out_pos + tangent * sx;
-            if w.road_dist(p) < 0.0 {
-                continue;
-            }
-            let lt = place(p.x, 3.12, p.y, 0.0);
-            out.metal.add(
-                &cylinder(0.008, 0.008, 0.42, 6),
-                lt * geom::at(0.0, 0.26, 0.0),
-                hex(0x282a2e),
-            );
-            out.vcol.add(&lantern_body, lt, hex(0xc92c22));
-            for y in [-0.145f32, 0.145] {
+
+        // A) Arcaded shophouses get crimson/gold celebratory/alley lanterns (`y = 2.95..3.30 m`).
+        if b.arcade.is_some() && matches!(b.kind, "store" | "pharmacy") && h.is_multiple_of(3) {
+            let out_pos = door.p + door.n * 2.8;
+            for sx in [-1.15f32, 1.15] {
+                let p = out_pos + tangent * sx;
+                if w.road_dist(p) < 0.0 {
+                    continue;
+                }
+                let lt = place(p.x, 3.12, p.y, 0.0);
+                out.metal.add(
+                    &cylinder(0.008, 0.008, 0.42, 6),
+                    lt * geom::at(0.0, 0.26, 0.0),
+                    hex(0x282a2e),
+                );
+                out.vcol.add(&lantern_body, lt, hex(0xc92c22));
+                for y in [-0.145f32, 0.145] {
+                    cy(
+                        &mut out.vcol,
+                        lt,
+                        0.065,
+                        0.065,
+                        0.025,
+                        0.0,
+                        y,
+                        0.0,
+                        0xd8a836,
+                    );
+                }
                 cy(
                     &mut out.vcol,
                     lt,
-                    0.065,
-                    0.065,
-                    0.025,
+                    0.014,
+                    0.024,
+                    0.10,
                     0.0,
-                    y,
+                    -0.21,
                     0.0,
-                    0xd8a836,
+                    0xb8241c,
                 );
             }
-            cy(
-                &mut out.vcol,
-                lt,
-                0.014,
-                0.024,
-                0.10,
-                0.0,
-                -0.21,
-                0.0,
-                0xb8241c,
-            );
+            continue;
+        }
+
+        // B) Non-arcaded apartments / alley shops without commercial canopies get corrugated rain awnings (`y = 2.68..2.94 m`).
+        if b.arcade.is_none()
+            && b.lv >= 2
+            && h.is_multiple_of(3)
+            && super::commercial::plan(b, w).is_none_or(|p| p.canopy.is_none())
+            && w.road_dist(door.p + door.n * 0.72) > 0.05
+        {
+            let (col_a, col_b) = AWN_PALETTE[(h as usize / 3) % AWN_PALETTE.len()];
+            let yaw = door.n.x.atan2(door.n.y);
+            let t = place(door.p.x, 0.0, door.p.y, yaw);
+            let slope = 0.34f32;
+            let canopy_m = t * geom::at(0.0, 2.86, 0.34) * Mat4::from_rotation_x(slope);
+            out.vcol
+                .add(&cuboid(2.10, 0.024, 0.66), canopy_m, hex(col_a));
+            // 7 corrugated steel ribs alternating roof accent color
+            for i in -3..=3 {
+                let c = if i % 2 == 0 { col_a } else { col_b };
+                out.vcol.add(
+                    &cuboid(0.042, 0.030, 0.66),
+                    t * geom::at(i as f32 * 0.31, 2.88, 0.34) * Mat4::from_rotation_x(slope),
+                    hex(c),
+                );
+            }
+            // Front eave drip lip & wall steel support brackets
+            bx(&mut out.vcol, t, 2.12, 0.042, 0.022, 0.0, 2.74, 0.65, col_b);
+            for sx in [-0.90f32, 0.90] {
+                out.metal.add(
+                    &cuboid(0.026, 0.026, 0.60),
+                    t * geom::at(sx, 2.74, 0.30) * Mat4::from_rotation_x(-0.28),
+                    hex(0x4b5156),
+                );
+            }
         }
     }
 }
@@ -1130,8 +1175,8 @@ pub(crate) fn build_chunk_streetscape(w: &WorldData, key: ChunkKey) -> ChunkStre
         }
     }
 
-    // 6. Overhead arcade red lanterns along commercial shophouses.
-    add_arcade_lanterns(&mut out, w, key);
+    // 6. Overhead arcade red lanterns & striped corrugated doorway rain awnings.
+    add_shopfront_awnings_and_lanterns(&mut out, w, key);
 
     out
 }
