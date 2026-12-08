@@ -559,10 +559,33 @@ pub fn build_red_house() -> Parts {
             p.plain_box([3.04, 0.3, 0.56], [mx, oh, mz], WHITE, ry);
             p.arch_window(mx, mz, ry, 5.05, 1.2, 1.5);
             if front {
-                // the porch over the front door, and the plaque
+                // the porch over the front door, stone plinths, capitals, warm brass sconces & plaque
                 p.plain_box([1.8, 0.18, 5.0], [mx + 0.8, 3.15, mz], 0x3a3f44, 0.0);
+                p.plain_box([0.14, 0.16, 4.8], [mx + 1.72, 3.18, mz], WHITE, 0.0);
                 for s in [-1.0_f32, 1.0] {
                     p.plain_box([0.2, 3.1, 0.2], [mx + 1.6, 1.55, mz + s * 2.2], WHITE, 0.0);
+                    p.plain_box(
+                        [0.34, 0.24, 0.34],
+                        [mx + 1.6, 0.12, mz + s * 2.2],
+                        STONE,
+                        0.0,
+                    );
+                    p.plain_box(
+                        [0.32, 0.16, 0.32],
+                        [mx + 1.6, 2.98, mz + s * 2.2],
+                        WHITE,
+                        0.0,
+                    );
+                    p.prop_box(
+                        [0.14, 0.16, 0.14],
+                        [mx + 0.32, 2.35, mz + s * 1.9],
+                        0xb89642,
+                    );
+                    p.prop_box(
+                        [0.10, 0.16, 0.10],
+                        [mx + 0.34, 2.52, mz + s * 1.9],
+                        0xf6cf68,
+                    );
                 }
                 p.sign(SIGN_RED_HOUSE, 3.4, 1.05, mx + 0.27, 4.5, mz, FRAC_PI_2);
             }
@@ -673,9 +696,21 @@ pub fn build_red_house() -> Parts {
         let z = s * 6.3;
         p.prop_box([3.2, 0.9, 1.3], [x, 0.45, z], 0x8a6a48);
         p.prop_box([3.34, 0.07, 1.42], [x, 0.93, z], 0xc8b490);
+        // Overhead craft-stall wooden display frame
+        for dx in [-1.52_f32, 1.52] {
+            p.prop_box([0.09, 1.15, 0.09], [x + dx, 1.54, z + s * -0.58], WOOD);
+        }
+        p.prop_box([3.12, 0.09, 0.09], [x, 2.08, z + s * -0.58], WOOD);
         for k in [-1_i32, 0, 1] {
             let c = stock[((ci as i32 + k + 5) % 5) as usize];
             p.prop_box([0.5, 0.26, 0.44], [x + k as f32 * 0.95, 1.1, z], c);
+            if k == 0 {
+                p.props.add(
+                    &cylinder(0.11, 0.09, 0.26, 8),
+                    geom::at(x + 0.36, 1.10, z - s * 0.2),
+                    hex(0x2e6488),
+                );
+            }
         }
         p.prop_box([3.2, 1.8, 0.14], [x, 1.8, s * 7.72], WOOD);
         p.seg(x - 1.6, z - 0.65, x + 1.6, z - 0.65);
@@ -706,7 +741,7 @@ pub fn build_red_house() -> Parts {
         p.seg(x - 1.6, -0.65, x + 1.6, -0.65);
         p.seg(x - 1.6, 0.65, x + 1.6, 0.65);
     }
-    // the tea room: a round counter with stools, facing the front door
+    // the tea room: a round counter with brass rail, tea service & stools, facing the front door
     p.props.add(
         &cylinder(2.3, 2.3, 1.0, 8),
         geom::at(OX, 0.5, 0.0),
@@ -717,11 +752,51 @@ pub fn build_red_house() -> Parts {
         geom::at(OX, 1.04, 0.0),
         hex(0xc8b490),
     );
+    p.props.add(
+        &torus(2.42, 0.036, 4, 16, TAU),
+        trs([OX, 0.22, 0.0], [FRAC_PI_2, 0.0, 0.0], [1.0; 3]),
+        hex(0xc8a44a),
+    );
+    // Ceramic teapot, teacups & tiered pastry stand on counter top
+    p.props.add(
+        &sphere(0.16, 8, 5),
+        trs([OX + 1.55, 1.20, -0.35], [0.0; 3], [1.05, 0.85, 1.05]),
+        hex(0x8e3a28),
+    );
+    for tz in [0.05_f32, 0.35] {
+        p.props.add(
+            &cylinder(0.06, 0.045, 0.07, 6),
+            geom::at(OX + 1.65, 1.12, tz),
+            hex(0xe8e2d0),
+        );
+    }
+    p.props.add(
+        &cylinder(0.24, 0.24, 0.03, 8),
+        geom::at(OX + 1.45, 1.24, 0.72),
+        hex(0xc8a44a),
+    );
+    p.props.add(
+        &cylinder(0.16, 0.16, 0.03, 8),
+        geom::at(OX + 1.45, 1.42, 0.72),
+        hex(0xd8c694),
+    );
+    p.props.add(
+        &cylinder(0.025, 0.025, 0.36, 6),
+        geom::at(OX + 1.45, 1.26, 0.72),
+        hex(0xb89642),
+    );
     for k in 0..8 {
         let a = k as f32 * FRAC_PI_4 + 0.4;
+        let sx = OX + a.cos() * 3.0;
+        let sz = a.sin() * 3.0;
         p.props.add(
-            &cylinder(0.2, 0.2, 0.5, 6),
-            geom::at(OX + a.cos() * 3.0, 0.25, a.sin() * 3.0),
+            &cylinder(0.05, 0.09, 0.46, 6),
+            geom::at(sx, 0.23, sz),
+            hex(WOOD),
+        );
+        p.props.add(
+            &cylinder(0.22, 0.21, 0.09, 8),
+            geom::at(sx, 0.49, sz),
             hex(0x8a2f1a),
         );
     }
@@ -773,15 +848,33 @@ pub fn build_bopiliao() -> Parts {
         p.seg(x0, front, x - 0.9, front);
         p.seg(x + 0.9, front, x1, front);
         p.plain_box([1.8, 0.8, 0.44], [x, 3.5, front], WOOD, 0.0);
-        p.plain_box([1.2, 1.3, 0.1], [x - 1.9, 1.8, front + 0.24], GLASS, 0.0);
-        p.plain_box([1.2, 1.3, 0.1], [x + 1.9, 1.8, front + 0.24], GLASS, 0.0);
+        for sx in [-1.9_f32, 1.9] {
+            p.plain_box([1.2, 1.3, 0.1], [x + sx, 1.8, front + 0.24], GLASS, 0.0);
+            for mx in [-0.3_f32, 0.3] {
+                p.plain_box(
+                    [0.05, 1.3, 0.14],
+                    [x + sx + mx, 1.8, front + 0.24],
+                    WOOD,
+                    0.0,
+                );
+            }
+            p.plain_box([1.24, 0.06, 0.15], [x + sx, 1.8, front + 0.24], WOOD, 0.0);
+        }
         // the arcade (亭仔腳): two brick piers and a round arch across the bay
         for s in [-1.0_f32, 1.0] {
             let px = x + s * (w / 2.0 - 0.34);
             p.brick_box(0.68, 3.1, 0.68, geom::at(px, 1.55, arc));
+            p.plain_box([0.78, 0.28, 0.78], [px, 0.16, arc], STONE, 0.0);
             p.plain_box([0.8, 0.14, 0.8], [px, 3.12, arc], WHITE, 0.0);
             p.seg(px - 0.34, arc, px + 0.34, arc);
         }
+        // Hanging decorative red arcade lantern under the soffit (zero Bevy lights)
+        p.props.add(
+            &sphere(0.18, 7, 5),
+            geom::at(x, 2.74, (arc + front) * 0.5),
+            hex(0xd62a1e),
+        );
+        p.prop_box([0.04, 0.24, 0.04], [x, 2.96, (arc + front) * 0.5], 0x26221e);
         p.plain.add(
             &torus(w / 2.0 - 0.68, 0.14, 4, 12, PI),
             geom::at(x, 3.15, arc + 0.2),
@@ -823,9 +916,24 @@ pub fn build_bopiliao() -> Parts {
         p.gable(x, 0.0, 10.8, w + 0.3, h - 0.5, 1.9, true);
         // ---- inside: a counter and shelves; each unit can be searched
         p.prop_box([3.0, 0.9, 0.7], [x, 0.45, -1.6], 0x6a4a30);
+        p.prop_box([2.8, 0.64, 0.04], [x, 0.48, -1.24], 0x4c3220);
         p.prop_box([3.1, 0.06, 0.8], [x, 0.93, -1.6], 0xb89a70);
+        p.prop_box([0.46, 0.05, 0.24], [x + 0.75, 0.985, -1.6], 0x3b2416);
+        p.props.add(
+            &cylinder(0.11, 0.12, 0.24, 8),
+            geom::at(x - 0.85, 1.08, -1.6),
+            hex(0xc8c4b4),
+        );
+        p.props.add(
+            &cylinder(0.08, 0.09, 0.05, 8),
+            geom::at(x - 0.85, 1.22, -1.6),
+            hex(0x8e3226),
+        );
         for s in [-1.0_f32, 1.0] {
             p.prop_box([1.7, 2.3, 0.4], [x + s * 1.75, 1.15, -4.5], WOOD);
+            for sy in [0.85_f32, 1.55] {
+                p.prop_box([1.6, 0.05, 0.46], [x + s * 1.75, sy, -4.46], 0x7c5032);
+            }
         }
         let shelf = [0xc8501a, 0xd8a020, 0x2f6f8a, 0xe8dcc0, 0x7a3f2a];
         for k in [0_usize, 1, 3, 4] {
@@ -1161,6 +1269,22 @@ mod tests {
             let parts = build(site);
             assert!(parts.segs.len() > 40, "{:?}", site.kind);
             assert!(!parts.brick.is_empty() && !parts.slate.is_empty() && !parts.signs.is_empty());
+            for (name, m) in [
+                ("brick", &parts.brick),
+                ("plain", &parts.plain),
+                ("slate", &parts.slate),
+                ("props", &parts.props),
+                ("signs", &parts.signs),
+            ] {
+                assert!(
+                    m.pos.iter().flatten().all(|v| v.is_finite()),
+                    "{name} non-finite"
+                );
+                assert!(
+                    m.idx.iter().all(|&idx| (idx as usize) < m.pos.len()),
+                    "{name} bad index"
+                );
+            }
             let (a, b) = parts
                 .segs
                 .iter()

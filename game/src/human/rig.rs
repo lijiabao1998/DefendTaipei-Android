@@ -265,14 +265,38 @@ pub fn make_rig(o: &RigOpts) -> RigModel {
             );
         }
     } else {
-        for x in [-0.11f32, 0.0, 0.11] {
+        let hip_pouch = match o.outfit {
+            "roc" => 0x4b5636,
+            "jsdf" => 0x4f4c34,
+            _ => 0x3c4428,
+        };
+        for x in [-0.12f32, 0.0, 0.12] {
             k.cp(
                 Hips,
-                bx(0.06, 0.07, 0.04),
-                0x3c4428,
-                [x, 0.07, if x == 0.0 { -0.11 } else { 0.1 }],
+                bx(0.065, 0.078, 0.045),
+                hip_pouch,
+                [x, 0.065, if x == 0.0 { -0.115 } else { 0.1 }],
             );
         }
+        // Tactical drop/IFAK dump pouch & field canteen on belt
+        k.cp(
+            Hips,
+            bx(0.055, 0.095, 0.07),
+            0x2f3524,
+            [-0.165, 0.03, -0.02],
+        );
+        k.cp(
+            Hips,
+            cyl(0.038, 0.034, 0.10, 8),
+            0x2e3626,
+            [0.165, 0.06, -0.04],
+        );
+        k.cp(
+            Hips,
+            cyl(0.015, 0.015, 0.025, 6),
+            0x1a1c18,
+            [0.165, 0.075, -0.04],
+        );
     }
     jt(Spine, Some(Hips), 0.0, 0.09, 0.0);
     let torso: Vec<[f32; 2]> = if f {
@@ -365,21 +389,102 @@ pub fn make_rig(o: &RigOpts) -> RigModel {
         );
     }
     if s {
-        // plate carrier + pouches + radio
-        k.cp(Chest, bx(0.34, 0.3, 0.06), 0x39412a, [0.0, -0.13, 0.11]);
-        k.cp(Chest, bx(0.34, 0.32, 0.06), 0x39412a, [0.0, -0.13, -0.12]);
-        for x in [-0.11, 0.0, 0.11] {
-            k.cp(Chest, bx(0.085, 0.11, 0.05), 0x46502f, [x, -0.2, 0.155]);
+        match o.outfit {
+            "roc" => {
+                // ROC Level-III digital-olive plate carrier, beveled SAPI face, triple 5.56 pouches, cummerbund & hydration pack
+                k.cp(Chest, bx(0.35, 0.31, 0.065), 0x444e32, [0.0, -0.13, 0.112]);
+                k.cp(Chest, bx(0.35, 0.32, 0.065), 0x444e32, [0.0, -0.13, -0.12]);
+                k.cp(Chest, bx(0.26, 0.22, 0.022), 0x394228, [0.0, -0.10, 0.142]);
+                for x in [-0.105, 0.0, 0.105] {
+                    k.cp(Chest, bx(0.082, 0.115, 0.048), 0x525e3c, [x, -0.20, 0.158]);
+                    k.cp(Chest, bx(0.028, 0.024, 0.016), 0x24281f, [x, -0.135, 0.172]);
+                }
+                k.cp(
+                    Chest,
+                    bx(0.11, 0.065, 0.025),
+                    0x8e7d4a,
+                    [0.0, -0.025, 0.152],
+                );
+                for sd in [-1.0f32, 1.0] {
+                    k.cp(
+                        Chest,
+                        bx(0.03, 0.13, 0.18),
+                        0x3e472c,
+                        [sd * 0.175, -0.18, -0.005],
+                    );
+                    k.cp(
+                        Chest,
+                        bx(0.068, 0.03, 0.24),
+                        0x444e32,
+                        [sd * 0.11, 0.055, -0.004],
+                    );
+                }
+                k.cp(Chest, bx(0.07, 0.13, 0.05), 0x222222, [-0.15, -0.05, -0.15]);
+                k.cp(
+                    Chest,
+                    cyl(0.006, 0.004, 0.35, 4),
+                    0x111111,
+                    [-0.16, 0.3, -0.16],
+                );
+                k.cp(Chest, bx(0.24, 0.22, 0.09), 0x3a422b, [0.0, -0.13, -0.19]);
+            }
+            "jsdf" => {
+                // JGSDF olive-brown Type-III plate carrier, dual rifle mag pouches & field comms
+                k.cp(Chest, bx(0.34, 0.30, 0.06), 0x4b4a33, [0.0, -0.13, 0.11]);
+                k.cp(Chest, bx(0.34, 0.31, 0.06), 0x4b4a33, [0.0, -0.13, -0.118]);
+                k.cp(Chest, bx(0.26, 0.20, 0.02), 0x3c3a28, [0.0, -0.10, 0.138]);
+                for x in [-0.10, 0.0, 0.10] {
+                    k.cp(Chest, bx(0.08, 0.11, 0.048), 0x5f5d3e, [x, -0.20, 0.154]);
+                }
+                k.cp(Chest, bx(0.09, 0.05, 0.02), 0x2a2c22, [0.08, -0.02, 0.145]);
+                k.cp(
+                    Chest,
+                    bx(0.065, 0.12, 0.048),
+                    0x1e2022,
+                    [-0.15, -0.05, -0.15],
+                );
+                k.cp(
+                    Chest,
+                    cyl(0.006, 0.004, 0.32, 4),
+                    0x111111,
+                    [-0.16, 0.28, -0.16],
+                );
+                k.cp(Chest, bx(0.25, 0.24, 0.10), 0x44422c, [0.0, -0.12, -0.195]);
+            }
+            _ => {
+                // PLA Type-19 tactical plate carrier, MOLLE ribs, triple mag pouches, shoulder PTT & radio
+                k.cp(Chest, bx(0.34, 0.30, 0.06), 0x39412a, [0.0, -0.13, 0.11]);
+                k.cp(Chest, bx(0.34, 0.32, 0.06), 0x39412a, [0.0, -0.13, -0.12]);
+                k.cp(Chest, bx(0.26, 0.20, 0.02), 0x2e3522, [0.0, -0.10, 0.138]);
+                for y in [-0.07f32, -0.12] {
+                    k.cp(Chest, bx(0.28, 0.012, 0.012), 0x23281a, [0.0, y, 0.145]);
+                }
+                for x in [-0.11, 0.0, 0.11] {
+                    k.cp(Chest, bx(0.085, 0.11, 0.05), 0x46502f, [x, -0.20, 0.155]);
+                    k.cp(Chest, bx(0.024, 0.024, 0.014), 0x22261a, [x, -0.14, 0.172]);
+                }
+                k.cp(
+                    Chest,
+                    bx(0.065, 0.06, 0.026),
+                    0x8a7a40,
+                    [0.12, -0.02, 0.148],
+                );
+                k.cp(
+                    Chest,
+                    bx(0.042, 0.055, 0.024),
+                    0x181a1c,
+                    [-0.11, 0.01, 0.145],
+                );
+                k.cp(Chest, bx(0.07, 0.13, 0.05), 0x222222, [-0.15, -0.05, -0.15]);
+                k.cp(
+                    Chest,
+                    cyl(0.006, 0.004, 0.35, 4),
+                    0x111111,
+                    [-0.16, 0.3, -0.16],
+                );
+                k.cp(Chest, bx(0.25, 0.22, 0.10), 0x3a422b, [0.0, -0.12, -0.20]);
+            }
         }
-        k.cp(Chest, bx(0.06, 0.06, 0.03), 0x8a7a40, [0.12, -0.02, 0.15]);
-        k.cp(Chest, bx(0.07, 0.13, 0.05), 0x222222, [-0.15, -0.05, -0.15]);
-        k.cp(
-            Chest,
-            cyl(0.006, 0.004, 0.35, 4),
-            0x111111,
-            [-0.16, 0.3, -0.16],
-        );
-        k.cp(Chest, bx(0.25, 0.22, 0.1), 0x3a422b, [0.0, -0.12, -0.2]); // hydration pack
     }
     if let Some(pc) = o.pack {
         k.cp(Chest, bx(0.3, 0.38, 0.16), pc, [0.0, -0.14, -0.2]);
@@ -420,26 +525,115 @@ pub fn make_rig(o: &RigOpts) -> RigModel {
         [0.92, 0.9, 1.04],
     );
     if s {
-        k.cl(
-            Head,
-            geom::sphere_ex(0.118, 16, 8, 0.0, TAU, 0.0, PI * 0.52),
-            0x4c5733,
-            [0.0, 0.1, -0.01],
-            NO,
-            [0.98, 0.95, 1.08],
-        );
-        k.cl(
-            Head,
-            geom::torus(0.115, 0.01, 4, 18, TAU),
-            0x3e4828,
-            [0.0, 0.105, -0.01],
-            [PI / 2.0, 0.0, 0.0],
-            [0.98, 1.08, 1.0],
-        );
-        k.cp(Head, bx(0.15, 0.035, 0.05), 0x1c1c1c, [0.0, 0.135, 0.095]);
-        k.cp(Head, bx(0.2, 0.012, 0.02), 0x1c1c1c, [0.0, 0.13, 0.03]); // goggles on helmet
-        k.cp(Head, bx(0.012, 0.09, 0.012), 0x222222, [-0.085, 0.04, 0.02]);
-        k.cp(Head, bx(0.012, 0.09, 0.012), 0x222222, [0.085, 0.04, 0.02]); // chin strap
+        match o.outfit {
+            "roc" => {
+                // ROC FAST high-cut Kevlar helmet with NVG shroud, side ARC rails & comms ear cups
+                k.cl(
+                    Head,
+                    geom::sphere_ex(0.124, 18, 9, 0.0, TAU, 0.0, PI * 0.52),
+                    0x465232,
+                    [0.0, 0.104, -0.01],
+                    NO,
+                    [0.98, 0.96, 1.08],
+                );
+                k.cl(
+                    Head,
+                    geom::torus(0.121, 0.009, 4, 18, TAU),
+                    0x2b3220,
+                    [0.0, 0.108, -0.01],
+                    [PI / 2.0, 0.0, 0.0],
+                    [0.98, 1.08, 1.0],
+                );
+                k.cp(Head, bx(0.048, 0.046, 0.018), 0x1b1e20, [0.0, 0.155, 0.118]);
+                k.cp(
+                    Head,
+                    bx(0.072, 0.045, 0.032),
+                    0x5c533c,
+                    [0.0, 0.128, -0.132],
+                );
+                for sd in [-1.0f32, 1.0] {
+                    k.cl(
+                        Head,
+                        bx(0.014, 0.022, 0.11),
+                        0x252822,
+                        [sd * 0.116, 0.125, -0.01],
+                        [0.0, 0.0, -sd * 0.12],
+                        ONE,
+                    );
+                    k.cp(
+                        Head,
+                        bx(0.026, 0.056, 0.048),
+                        0x2d3228,
+                        [sd * 0.108, 0.088, 0.0],
+                    );
+                    k.cp(
+                        Head,
+                        bx(0.012, 0.088, 0.012),
+                        0x22241f,
+                        [sd * 0.09, 0.04, 0.02],
+                    );
+                }
+            }
+            "jsdf" => {
+                // JGSDF Type-88 helmet with camo band, goggle mount & strap
+                k.cl(
+                    Head,
+                    geom::sphere_ex(0.120, 16, 8, 0.0, TAU, 0.0, PI * 0.53),
+                    0x555338,
+                    [0.0, 0.10, -0.01],
+                    NO,
+                    [0.98, 0.95, 1.08],
+                );
+                k.cl(
+                    Head,
+                    geom::torus(0.118, 0.010, 4, 18, TAU),
+                    0x3e3c28,
+                    [0.0, 0.106, -0.01],
+                    [PI / 2.0, 0.0, 0.0],
+                    [0.98, 1.08, 1.0],
+                );
+                k.cp(Head, bx(0.15, 0.034, 0.045), 0x222420, [0.0, 0.135, 0.096]);
+                k.cp(Head, bx(0.012, 0.09, 0.012), 0x222222, [-0.085, 0.04, 0.02]);
+                k.cp(Head, bx(0.012, 0.09, 0.012), 0x222222, [0.085, 0.04, 0.02]);
+            }
+            _ => {
+                // PLA QGF-19 composite helmet, NVG shroud, ballistic goggles & comms ear-cups
+                k.cl(
+                    Head,
+                    geom::sphere_ex(0.118, 16, 8, 0.0, TAU, 0.0, PI * 0.52),
+                    0x4c5733,
+                    [0.0, 0.1, -0.01],
+                    NO,
+                    [0.98, 0.95, 1.08],
+                );
+                k.cl(
+                    Head,
+                    geom::torus(0.115, 0.01, 4, 18, TAU),
+                    0x3e4828,
+                    [0.0, 0.105, -0.01],
+                    [PI / 2.0, 0.0, 0.0],
+                    [0.98, 1.08, 1.0],
+                );
+                k.cp(Head, bx(0.042, 0.04, 0.016), 0x1a1c1e, [0.0, 0.175, 0.106]);
+                k.cp(Head, bx(0.15, 0.038, 0.052), 0x1c1c1c, [0.0, 0.135, 0.095]);
+                k.cp(Head, bx(0.13, 0.026, 0.012), 0x2a363c, [0.0, 0.135, 0.122]);
+                k.cp(Head, bx(0.20, 0.012, 0.02), 0x1c1c1c, [0.0, 0.13, 0.03]);
+                for sd in [-1.0f32, 1.0] {
+                    k.cp(
+                        Head,
+                        bx(0.024, 0.048, 0.044),
+                        0x2a2d24,
+                        [sd * 0.106, 0.086, 0.0],
+                    );
+                    k.cp(
+                        Head,
+                        bx(0.012, 0.09, 0.012),
+                        0x222222,
+                        [sd * 0.085, 0.04, 0.02],
+                    );
+                }
+            }
+        }
     }
     // arms (+x is the character's left)
     let arm_c = if s { o.top } else { o.jacket.unwrap_or(o.top) };
@@ -460,7 +654,45 @@ pub fn make_rig(o: &RigOpts) -> RigModel {
             [1.0, 1.0, 0.92],
         );
         if s {
-            k.cp(ua, bx(0.05, 0.05, 0.01), 0x8a7a40, [sd * 0.058, -0.06, 0.0]);
+            match o.outfit {
+                "roc" => {
+                    k.cp(
+                        ua,
+                        bx(0.01, 0.048, 0.062),
+                        0xc42622,
+                        [sd * 0.058, -0.06, 0.0],
+                    );
+                    k.cp(
+                        ua,
+                        bx(0.012, 0.026, 0.034),
+                        0x1b3c88,
+                        [sd * 0.059, -0.049, 0.014],
+                    );
+                    k.cp(
+                        ua,
+                        bx(0.014, 0.014, 0.014),
+                        0xf4f4f0,
+                        [sd * 0.06, -0.049, 0.014],
+                    );
+                }
+                "jsdf" => {
+                    k.cp(
+                        ua,
+                        bx(0.01, 0.046, 0.060),
+                        0xf4f4f0,
+                        [sd * 0.058, -0.06, 0.0],
+                    );
+                    k.cp(
+                        ua,
+                        bx(0.012, 0.024, 0.024),
+                        0xbc1e2c,
+                        [sd * 0.059, -0.06, 0.0],
+                    );
+                }
+                _ => {
+                    k.cp(ua, bx(0.05, 0.05, 0.01), 0x8a7a40, [sd * 0.058, -0.06, 0.0]);
+                }
+            }
         }
         jt(la, Some(ua), 0.0, -0.28, 0.0);
         let long = s || o.jacket.is_some();
@@ -550,13 +782,16 @@ pub fn make_rig(o: &RigOpts) -> RigModel {
                 [sd * 0.072, -lt / 2.0, 0.0],
             );
         } else {
-            k.cp(sh, bx(0.09, 0.1, 0.04), 0x2a2e20, [0.0, -0.02, 0.05]);
+            // Hard-shell tactical knee pad with elastic strap + laced boot cuff & tread sole
+            k.cp(sh, bx(0.092, 0.105, 0.044), 0x24281c, [0.0, -0.02, 0.05]);
+            k.ring(sh, 0.058, -0.02, 0x1a1c16, [1.0, 1.0, 0.85]);
             k.cp(
                 sh,
-                cyl(0.05, 0.048, 0.14, 10),
+                cyl(0.052, 0.050, 0.15, 10),
                 0x1a1a1a,
                 [0.0, -ls + 0.13, 0.0],
             );
+            k.ring(sh, 0.053, -ls + 0.19, 0x2a2c26, ONE);
         }
         jt(ft, Some(sh), 0.0, -ls, 0.0);
         k.cp(
@@ -920,6 +1155,16 @@ fn outfit(k: &mut Kit, o: &RigOpts, torso: &[[f32; 2]], ls: f32) {
         }
         "jp" => {
             collar(k, 0xf2f4f6);
+            for sd in [-1.0f32, 1.0] {
+                k.cl(
+                    Chest,
+                    bx(0.034, 0.19, 0.012),
+                    dk(o.top, 0.8),
+                    [sd * 0.055, -0.01, 0.118],
+                    [-0.08, 0.0, -sd * 0.25],
+                    ONE,
+                );
+            }
             badge(k, -0.10, 0.06);
             if !f {
                 k.cl(
@@ -932,30 +1177,69 @@ fn outfit(k: &mut Kit, o: &RigOpts, torso: &[[f32; 2]], ls: f32) {
                 );
             } else {
                 skirt(k, o.bottom, 0.34, false);
+                k.cl(
+                    Chest,
+                    bx(0.045, 0.56, 0.012),
+                    0x2a241f,
+                    [0.0, -0.09, 0.105],
+                    [0.0, 0.0, 0.72],
+                    ONE,
+                );
             }
-            k.cp(HandL, bx(0.07, 0.24, 0.32), 0x26282e, [0.0, -0.19, 0.0]);
+            k.cp(HandL, bx(0.075, 0.24, 0.32), 0x26282e, [0.0, -0.19, 0.0]);
+            k.cp(HandL, bx(0.082, 0.045, 0.065), 0xb4b8be, [0.0, -0.12, 0.0]);
+            k.cp(HandL, bx(0.02, 0.04, 0.11), 0x16181c, [0.0, -0.05, 0.0]);
         }
         "firefighter" => {
             if o.helmet.is_empty() {
+                // Taiwanese red fire helmet with raised crown crest, gold shield, visor & neck shroud
                 k.cp(
                     Head,
                     geom::sphere_ex(0.132, 16, 10, 0.0, TAU, 0.0, PI * 0.52),
                     0xc93b2b,
                     [0.0, 0.108, -0.01],
                 );
-                k.cp(Head, bx(0.04, 0.05, 0.025), 0xf2c83a, [0.0, 0.155, 0.125]);
-                k.cp(Head, bx(0.24, 0.015, 0.18), 0x9c281e, [0.0, 0.095, -0.05]);
+                k.cp(Head, bx(0.028, 0.032, 0.19), 0xa82e20, [0.0, 0.232, -0.01]);
+                k.cp(Head, bx(0.044, 0.055, 0.024), 0xf2c83a, [0.0, 0.155, 0.128]);
+                k.cl(
+                    Head,
+                    geom::sphere_ex(0.124, 12, 6, -0.78, 1.56, 0.56, 0.68),
+                    0x1b222a,
+                    [0.0, 0.095, 0.012],
+                    NO,
+                    [0.98, 0.96, 1.06],
+                );
+                k.cp(Head, bx(0.24, 0.02, 0.18), 0x9c281e, [0.0, 0.092, -0.05]);
             }
             for y in [-0.14, 0.04] {
                 k.ring(Chest, 0.165, y, 0xdfe842, [1.0, 1.0, 0.72]);
             }
             k.ring(Spine, 0.158, -0.05, 0xdfe842, [1.0, 1.0, 0.7]);
+            for la in [LaL, LaR] {
+                k.ring(la, 0.049, -0.14, 0xdfe842, ONE);
+            }
             for sh in [ShL, ShR] {
                 k.ring(sh, 0.058, -ls + 0.14, 0xdfe842, ONE);
             }
-            k.cp(Chest, bx(0.18, 0.26, 0.12), 0x454a52, [0.0, -0.08, -0.18]);
+            // Twin SCBA air cylinders + brass valve + harness straps
+            for sx in [-0.062_f32, 0.062] {
+                k.cp(
+                    Chest,
+                    cyl(0.052, 0.052, 0.30, 8),
+                    0xd8a828,
+                    [sx, -0.06, -0.185],
+                );
+                k.cp(
+                    Chest,
+                    cyl(0.022, 0.022, 0.05, 6),
+                    0xb8bec2,
+                    [sx, -0.22, -0.185],
+                );
+            }
+            k.cp(Chest, bx(0.16, 0.04, 0.06), 0x2c3036, [0.0, 0.07, -0.17]);
             for ft in [FtL, FtR] {
                 k.cp(ft, bx(0.115, 0.06, 0.28), 0x141414, [0.0, -0.04, 0.045]);
+                k.cp(ft, bx(0.116, 0.022, 0.08), 0xdfe842, [0.0, -0.04, 0.145]);
             }
         }
         "police" => {
@@ -974,13 +1258,36 @@ fn outfit(k: &mut Kit, o: &RigOpts, torso: &[[f32; 2]], ls: f32) {
                     [-0.18, 0.0, 0.0],
                     ONE,
                 );
-                k.cp(Head, bx(0.036, 0.036, 0.01), 0xe6c34e, [0.0, 0.165, 0.115]);
+                k.ring(Head, 0.125, 0.125, 0xd8dde4, [0.98, 1.06, 1.0]);
+                k.cp(Head, bx(0.036, 0.036, 0.01), 0xe6c34e, [0.0, 0.165, 0.118]);
             }
             collar(k, 0x2d4363);
+            for sd in [-1.0_f32, 1.0] {
+                k.cp(
+                    Chest,
+                    bx(0.08, 0.018, 0.05),
+                    0x141f30,
+                    [sd * 0.13, 0.095, 0.0],
+                );
+            }
             k.cp(Chest, bx(0.042, 0.05, 0.012), 0xe6c34e, [0.075, 0.02, 0.13]);
-            k.ring(Hips, 0.165, 0.1, 0x181a1f, [1.0, 1.0, 0.7]);
-            k.cp(Hips, bx(0.07, 0.12, 0.06), 0x1b1d22, [0.16, 0.03, 0.02]);
-            k.cp(Chest, bx(0.03, 0.08, 0.03), 0x1a1a1a, [-0.12, 0.08, 0.09]);
+            k.cp(
+                Chest,
+                bx(0.058, 0.018, 0.01),
+                0xd8dde4,
+                [-0.075, 0.02, 0.13],
+            );
+            k.cp(
+                Chest,
+                bx(0.035, 0.075, 0.028),
+                0x181b20,
+                [-0.11, 0.06, 0.10],
+            );
+            // Duty belt with sidearm holster & gear pouches
+            k.ring(Hips, 0.165, 0.10, 0x181a1f, [1.0, 1.0, 0.7]);
+            k.cp(Hips, bx(0.075, 0.13, 0.06), 0x1b1d22, [-0.16, 0.02, 0.02]);
+            k.cp(Hips, bx(0.065, 0.09, 0.055), 0x1e2228, [0.16, 0.04, 0.04]);
+            k.cp(Hips, bx(0.08, 0.065, 0.05), 0x1e2228, [0.0, 0.05, -0.115]);
         }
         "reservist" => {
             if o.helmet.is_empty() {
@@ -998,17 +1305,57 @@ fn outfit(k: &mut Kit, o: &RigOpts, torso: &[[f32; 2]], ls: f32) {
                     [-0.16, 0.0, 0.0],
                     ONE,
                 );
+                k.cp(Head, bx(0.032, 0.026, 0.01), 0xd8c37a, [0.0, 0.158, 0.114]);
             }
             if o.vest.is_empty() {
-                k.cp(Chest, bx(0.24, 0.2, 0.06), 0x353d2b, [0.0, -0.06, 0.125]);
-                for x in [-0.07, 0.0, 0.07] {
-                    k.cp(Chest, bx(0.05, 0.1, 0.035), 0x293022, [x, -0.09, 0.15]);
+                k.cp(Chest, bx(0.28, 0.24, 0.06), 0x353d2b, [0.0, -0.08, 0.125]);
+                k.cp(Chest, bx(0.28, 0.24, 0.055), 0x353d2b, [0.0, -0.08, -0.12]);
+                for x in [-0.08, 0.0, 0.08] {
+                    k.cp(Chest, bx(0.062, 0.105, 0.042), 0x293022, [x, -0.13, 0.155]);
                 }
             }
+            // ROC flag shoulder patch on UaL
+            k.cp(UaL, bx(0.01, 0.046, 0.06), 0xc42622, [0.058, -0.06, 0.0]);
+            k.cp(
+                UaL,
+                bx(0.012, 0.024, 0.032),
+                0x1b3c88,
+                [0.059, -0.049, 0.014],
+            );
             k.ring(Hips, 0.165, 0.1, 0x2a2e24, [1.0, 1.0, 0.7]);
+            k.cp(
+                Hips,
+                cyl(0.036, 0.032, 0.095, 8),
+                0x2d3524,
+                [0.16, 0.05, -0.03],
+            );
+            for sh in [ShL, ShR] {
+                k.cp(sh, bx(0.085, 0.09, 0.04), 0x292d20, [0.0, -0.02, 0.05]);
+            }
         }
         "chef" => {
-            k.ring(Head, 0.116, 0.06, 0xf4f4f0, ONE);
+            if o.helmet.is_empty() {
+                // Tall pleated white chef toque
+                k.cp(
+                    Head,
+                    cyl(0.112, 0.110, 0.05, 14),
+                    0xf4f4f0,
+                    [0.0, 0.145, -0.01],
+                );
+                k.cp(
+                    Head,
+                    cyl(0.128, 0.112, 0.12, 14),
+                    0xfafaf6,
+                    [0.0, 0.225, -0.01],
+                );
+                k.ring(Head, 0.115, 0.12, 0x8c2f26, ONE);
+            }
+            // Double-breasted chef coat buttons & crisp collar
+            for y in [-0.01, -0.07, -0.13] {
+                for x in [-0.045, 0.045] {
+                    k.cp(Chest, sph(0.008), 0x2a2a28, [x, y, 0.132]);
+                }
+            }
             k.cp(Chest, bx(0.24, 0.34, 0.02), 0x8c2f26, [0.0, -0.09, 0.132]);
             k.cl(
                 Hips,
@@ -1018,15 +1365,38 @@ fn outfit(k: &mut Kit, o: &RigOpts, torso: &[[f32; 2]], ls: f32) {
                 NO,
                 ONE,
             );
+            // Apron front pocket + folded kitchen towel + wooden spatula handle
             k.cp(Hips, bx(0.16, 0.1, 0.02), 0x6e231b, [0.0, -0.02, 0.155]);
+            k.cp(Hips, bx(0.06, 0.08, 0.018), 0xf2f0e8, [-0.05, 0.02, 0.162]);
+            k.cl(
+                Hips,
+                bx(0.016, 0.14, 0.01),
+                0xc48f50,
+                [0.05, 0.04, 0.162],
+                [0.0, 0.0, -0.25],
+                ONE,
+            );
         }
         "doctor" => {
             collar(k, 0xf6f8fa);
+            // Lab coat lower tail panels & sculptured curved stethoscope around neck
+            k.cp(Hips, bx(0.29, 0.26, 0.03), 0xf6f8fa, [0.0, -0.04, -0.115]);
+            for sx in [-0.145_f32, 0.145] {
+                k.cp(Hips, bx(0.04, 0.26, 0.20), 0xf6f8fa, [sx, -0.04, -0.01]);
+            }
+            k.cl(
+                Neck,
+                geom::torus(0.086, 0.009, 5, 16, PI),
+                0x202428,
+                [0.0, 0.02, 0.06],
+                [-0.38, 0.0, PI],
+                ONE,
+            );
             for sd in [-1.0f32, 1.0] {
                 k.cl(
                     Chest,
-                    bx(0.03, 0.24, 0.012),
-                    0x22262b,
+                    bx(0.022, 0.20, 0.012),
+                    0x202428,
                     [sd * 0.065, -0.02, 0.128],
                     [0.0, 0.0, -sd * 0.18],
                     ONE,
@@ -1036,9 +1406,21 @@ fn outfit(k: &mut Kit, o: &RigOpts, torso: &[[f32; 2]], ls: f32) {
                 Chest,
                 cyl(0.022, 0.022, 0.012, 10),
                 0xc8ccd0,
-                [0.06, -0.14, 0.135],
+                [0.055, -0.14, 0.135],
             );
             badge(k, -0.02, -0.075);
+            k.cp(
+                Chest,
+                bx(0.065, 0.06, 0.012),
+                0xe6eae8,
+                [0.075, -0.06, 0.132],
+            );
+            k.cp(
+                Chest,
+                bx(0.008, 0.05, 0.008),
+                0x265496,
+                [0.085, -0.02, 0.136],
+            );
             for ft in [FtL, FtR] {
                 k.cp(ft, bx(0.1, 0.035, 0.25), 0xeef2f4, [0.0, -0.055, 0.05]);
             }
@@ -1060,20 +1442,69 @@ fn outfit(k: &mut Kit, o: &RigOpts, torso: &[[f32; 2]], ls: f32) {
                     ONE,
                 );
             }
+            // Work overalls bib + twin shoulder straps & brass buckles + tool belt with wrench & red rag
             k.cp(Chest, bx(0.26, 0.28, 0.04), 0xb85c28, [0.0, -0.06, 0.125]);
+            k.cp(Chest, bx(0.11, 0.075, 0.016), 0x8f441c, [0.0, -0.02, 0.148]);
+            for sd in [-1.0_f32, 1.0] {
+                k.cl(
+                    Chest,
+                    bx(0.038, 0.22, 0.015),
+                    0x994a20,
+                    [sd * 0.09, 0.0, 0.11],
+                    [-0.15, 0.0, 0.0],
+                    ONE,
+                );
+                k.cp(
+                    Chest,
+                    bx(0.042, 0.022, 0.022),
+                    0xc8a44a,
+                    [sd * 0.09, -0.01, 0.138],
+                );
+            }
             k.ring(Hips, 0.168, 0.1, 0x3b2d20, [1.0, 1.0, 0.72]);
-            k.cp(Hips, bx(0.08, 0.1, 0.045), 0x523f2c, [-0.15, 0.05, 0.04]);
-            k.cp(Hips, bx(0.025, 0.16, 0.02), 0x8e969e, [0.16, 0.06, 0.02]);
+            k.cp(Hips, bx(0.085, 0.11, 0.05), 0x523f2c, [-0.15, 0.05, 0.04]);
+            k.cp(Hips, bx(0.026, 0.17, 0.02), 0x98a0a8, [0.16, 0.05, 0.02]);
+            k.cp(Hips, bx(0.05, 0.04, 0.025), 0x98a0a8, [0.16, 0.13, 0.02]);
+            k.cp(
+                Hips,
+                bx(0.048, 0.11, 0.022),
+                0xb83024,
+                [-0.12, -0.02, -0.105],
+            );
+            for ft in [FtL, FtR] {
+                k.cp(ft, bx(0.108, 0.046, 0.27), 0x3b281c, [0.0, -0.048, 0.048]);
+            }
         }
         "reporter" => {
+            // PRESS vest pockets front/back panels + clipped mic + DSLR telephoto camera on sling
+            k.cp(
+                Chest,
+                bx(0.14, 0.055, 0.015),
+                0x2e64b8,
+                [0.0, -0.04, -0.132],
+            );
+            k.cp(
+                Chest,
+                bx(0.10, 0.028, 0.018),
+                0xf4f4f0,
+                [0.0, -0.04, -0.135],
+            );
             for x in [-0.08, 0.08] {
-                k.cp(Chest, bx(0.09, 0.11, 0.025), 0x202832, [x, -0.1, 0.132]);
+                k.cp(Chest, bx(0.09, 0.11, 0.025), 0x202832, [x, -0.10, 0.132]);
             }
             k.cp(
                 Chest,
-                bx(0.08, 0.045, 0.015),
+                bx(0.09, 0.045, 0.016),
                 0x2e64b8,
-                [-0.075, 0.02, 0.135],
+                [-0.075, 0.02, 0.136],
+            );
+            k.cp(Chest, bx(0.06, 0.02, 0.018), 0xf4f4f0, [-0.075, 0.02, 0.14]);
+            badge(k, -0.03, 0.075);
+            k.cp(
+                Chest,
+                cyl(0.014, 0.012, 0.045, 6),
+                0x16181c,
+                [0.085, 0.05, 0.132],
             );
             k.cl(
                 Chest,
@@ -1083,12 +1514,23 @@ fn outfit(k: &mut Kit, o: &RigOpts, torso: &[[f32; 2]], ls: f32) {
                 [0.0, 0.0, 0.72],
                 ONE,
             );
-            k.cp(Hips, bx(0.12, 0.085, 0.09), 0x16181c, [0.13, 0.02, 0.08]);
-            k.cp(
+            k.cp(Hips, bx(0.13, 0.09, 0.085), 0x16181c, [0.13, 0.02, 0.08]);
+            k.cp(Hips, bx(0.06, 0.035, 0.065), 0x202428, [0.13, 0.078, 0.08]);
+            k.cl(
                 Hips,
-                cyl(0.03, 0.03, 0.05, 10),
+                cyl(0.032, 0.032, 0.075, 10),
                 0x2d3238,
-                [0.15, 0.02, 0.13],
+                [0.14, 0.02, 0.14],
+                [FRAC_PI_2, 0.0, 0.0],
+                ONE,
+            );
+            k.cl(
+                Hips,
+                cyl(0.034, 0.034, 0.012, 10),
+                0xc83228,
+                [0.14, 0.02, 0.165],
+                [FRAC_PI_2, 0.0, 0.0],
+                ONE,
             );
         }
         "coach" => {
@@ -1101,15 +1543,36 @@ fn outfit(k: &mut Kit, o: &RigOpts, torso: &[[f32; 2]], ls: f32) {
                     [sd * 0.12, -0.05, 0.115],
                 );
             }
+            // Whistle on neck lanyard + sports stopwatch + waist pouch
+            k.cl(
+                Chest,
+                geom::torus(0.082, 0.005, 3, 14, PI),
+                0x222428,
+                [0.0, 0.02, 0.065],
+                [-0.35, 0.0, PI],
+                ONE,
+            );
+            k.cp(
+                Chest,
+                cyl(0.014, 0.014, 0.024, 8),
+                0xc8cfd6,
+                [0.0, -0.065, 0.134],
+            );
+            k.cp(LaL, bx(0.028, 0.032, 0.052), 0xeb6a2b, [0.0, -0.18, 0.02]);
+            k.cp(Hips, bx(0.14, 0.065, 0.05), 0x26292e, [0.0, 0.07, 0.125]);
             for sh in [ShL, ShR] {
                 k.ring(sh, 0.05, -ls + 0.22, 0xeb6a2b, ONE);
             }
             for ft in [FtL, FtR] {
                 k.cp(ft, bx(0.105, 0.04, 0.26), 0xeb6a2b, [0.0, -0.05, 0.05]);
+                k.cp(ft, bx(0.106, 0.014, 0.265), 0xf4f4f0, [0.0, -0.064, 0.05]);
             }
         }
         "temple" => {
             collar(k, 0xd4c6aa);
+            for y in [0.01_f32, -0.06, -0.13] {
+                k.cp(Chest, bx(0.044, 0.010, 0.012), 0xd4a840, [0.0, y, 0.13]);
+            }
             k.cl(
                 Chest,
                 bx(0.07, 0.56, 0.014),
@@ -1126,62 +1589,161 @@ fn outfit(k: &mut Kit, o: &RigOpts, torso: &[[f32; 2]], ls: f32) {
                 [-0.35, 0.0, PI],
                 ONE,
             );
+            // Gilded temple peace-amulet sachet (平安符) with red tassel
             k.cp(Chest, bx(0.06, 0.08, 0.015), 0xc9962b, [0.0, 0.02, 0.135]);
+            k.cp(
+                Chest,
+                bx(0.018, 0.042, 0.012),
+                0x9c2820,
+                [0.0, -0.036, 0.138],
+            );
+            for ft in [FtL, FtR] {
+                k.cp(ft, bx(0.102, 0.014, 0.25), 0xf0ede2, [0.0, -0.064, 0.048]);
+            }
         }
         "pharmacist" => {
             collar(k, 0xf2f4f2);
+            k.cp(Hips, bx(0.28, 0.25, 0.028), 0xf2f4f2, [0.0, -0.04, -0.114]);
             k.cl(
                 Chest,
-                bx(0.06, 0.22, 0.01),
+                bx(0.055, 0.22, 0.01),
                 0x4b8e78,
                 [0.0, -0.04, 0.12],
                 [0.06, 0.0, 0.0],
                 ONE,
             );
             badge(k, -0.03, 0.075);
+            // 3D emerald cross emblem & Rx pocket pen
             k.cp(
                 Chest,
-                bx(0.045, 0.045, 0.01),
-                0x3b8e5e,
-                [-0.075, 0.03, 0.135],
+                bx(0.016, 0.048, 0.012),
+                0x268854,
+                [-0.075, 0.03, 0.136],
+            );
+            k.cp(
+                Chest,
+                bx(0.048, 0.016, 0.012),
+                0x268854,
+                [-0.075, 0.03, 0.136],
+            );
+            k.cp(
+                Chest,
+                bx(0.065, 0.06, 0.012),
+                0xe2ece6,
+                [-0.075, -0.07, 0.132],
+            );
+            k.cp(
+                Chest,
+                bx(0.008, 0.05, 0.008),
+                0x268854,
+                [-0.065, -0.03, 0.136],
             );
         }
         "droneop" => {
-            k.cp(
+            if o.helmet.is_empty() {
+                k.cp(
+                    Head,
+                    geom::sphere_ex(0.122, 16, 8, 0.0, TAU, 0.0, PI * 0.44),
+                    0x22262e,
+                    [0.0, 0.105, -0.01],
+                );
+                k.cl(
+                    Head,
+                    bx(0.17, 0.012, 0.085),
+                    0x1a1e24,
+                    [0.0, 0.132, 0.098],
+                    [-0.16, 0.0, 0.0],
+                    ONE,
+                );
+            }
+            // FPV headset ear-cups + angled boom mic
+            for sd in [-1.0_f32, 1.0] {
+                k.cp(
+                    Head,
+                    bx(0.028, 0.062, 0.052),
+                    0xd96b27,
+                    [sd * 0.108, 0.085, 0.0],
+                );
+            }
+            k.cl(
                 Head,
-                geom::sphere_ex(0.122, 16, 8, 0.0, TAU, 0.0, PI * 0.44),
-                0x22262e,
-                [0.0, 0.105, -0.01],
+                bx(0.010, 0.010, 0.09),
+                0x1a1c20,
+                [0.10, 0.065, 0.045],
+                [0.22, -0.35, 0.0],
+                ONE,
             );
+            // Hard-shell FPV drone pack + dual antennas + chest RC transmitter harness
             k.cp(Chest, bx(0.32, 0.36, 0.18), 0x262b35, [0.0, -0.08, -0.2]);
             k.cp(Chest, bx(0.325, 0.04, 0.185), 0xd96b27, [0.0, 0.04, -0.2]);
+            for ax in [-0.11_f32, 0.11] {
+                k.cp(
+                    Chest,
+                    cyl(0.006, 0.004, 0.24, 6),
+                    0x16181c,
+                    [ax, 0.16, -0.22],
+                );
+            }
+            k.cp(Chest, bx(0.15, 0.085, 0.045), 0x1f2228, [0.0, -0.14, 0.145]);
             k.cp(
                 Chest,
-                cyl(0.006, 0.004, 0.24, 6),
-                0x16181c,
-                [-0.11, 0.16, -0.22],
+                bx(0.085, 0.045, 0.012),
+                0x3b78a8,
+                [0.0, -0.14, 0.168],
             );
-            k.cp(Chest, bx(0.12, 0.06, 0.04), 0x1f2228, [0.0, -0.14, 0.14]);
+            for sx in [-0.055_f32, 0.055] {
+                k.cp(
+                    Chest,
+                    cyl(0.008, 0.008, 0.025, 6),
+                    0xd96b27,
+                    [sx, -0.14, 0.172],
+                );
+            }
         }
         "mountaineer" => {
             if o.helmet.is_empty() {
+                // Wide-brim Taiwanese alpine trail hat + chin cord
                 k.cp(
                     Head,
                     geom::sphere_ex(0.122, 16, 8, 0.0, TAU, 0.0, PI * 0.43),
                     0x5a4632,
                     [0.0, 0.105, -0.01],
                 );
+                k.cp(
+                    Head,
+                    cyl(0.18, 0.19, 0.014, 14),
+                    0x4d3b29,
+                    [0.0, 0.125, -0.01],
+                );
+                k.ring(Head, 0.122, 0.132, 0xc47d24, ONE);
             }
+            // High-volume alpine pack, rolled orange sleeping pad, side canteen & trekking pole
             k.cp(Chest, bx(0.34, 0.42, 0.2), 0x355e4b, [0.0, -0.06, -0.22]);
-            k.cp(
+            k.cp(Chest, bx(0.28, 0.08, 0.18), 0x264436, [0.0, 0.13, -0.22]);
+            k.cl(
                 Chest,
                 cyl(0.07, 0.07, 0.32, 10),
                 0xc47d24,
-                [0.0, 0.16, -0.22],
+                [0.0, 0.18, -0.22],
+                [0.0, 0.0, FRAC_PI_2],
+                ONE,
+            );
+            k.cp(
+                Chest,
+                cyl(0.036, 0.036, 0.14, 8),
+                0xa8b0b6,
+                [-0.185, -0.14, -0.20],
+            );
+            k.cp(
+                Chest,
+                cyl(0.009, 0.006, 0.56, 6),
+                0xd8462c,
+                [0.185, -0.06, -0.22],
             );
             k.ring(Hips, 0.168, 0.1, 0x2b241c, [1.0, 1.0, 0.72]);
             for ft in [FtL, FtR] {
                 k.cp(ft, bx(0.112, 0.05, 0.27), 0x4d3320, [0.0, -0.045, 0.045]);
+                k.cp(ft, bx(0.114, 0.015, 0.275), 0x1e1a16, [0.0, -0.066, 0.045]);
             }
         }
         _ => {}

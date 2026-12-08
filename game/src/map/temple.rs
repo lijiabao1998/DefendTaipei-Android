@@ -230,6 +230,7 @@ impl B<'_> {
     /// A pillar on a stone drum; dragon pillars are dark granite with gold rings.
     fn pillar(&mut self, x: f32, z: f32, h: f32, dragon: bool) {
         self.cyl(false, 0.46, 0.5, 0.42, 8, x, 0.21, z, GRANITE);
+        self.cyl(false, 0.36, 0.40, 0.14, 8, x, 0.48, z, GRANITE_D);
         self.cyl(
             false,
             0.3,
@@ -253,6 +254,9 @@ impl B<'_> {
                 );
             }
         }
+        // Stepped dougong (斗拱) bracket cluster beneath capital
+        self.boxb(0.74, 0.14, 0.74, x, h - 0.36, z, LACQUER, 0.0);
+        self.boxb(0.84, 0.12, 0.84, x, h - 0.23, z, GOLD, 0.0);
         self.boxb(0.9, 0.2, 0.9, x, h - 0.1, z, TEAL, 0.0);
         self.seg(x - 0.3, z, x + 0.3, z);
         self.seg(x, z - 0.3, x, z + 0.3);
@@ -471,12 +475,31 @@ impl B<'_> {
 
     fn altar(&mut self, x: f32, z: f32, w: f32) {
         self.boxp(w, 0.1, 1.15, x, 1.06, z, 0x6a2a18);
+        for sx in [-1.0_f32, 1.0] {
+            self.boxp(0.16, 0.16, 1.16, x + sx * (w * 0.52), 1.12, z, 0x561e10);
+        }
         self.boxp(w - 0.2, 1.0, 0.95, x, 0.5, z, LACQUER);
         self.boxp(w - 0.5, 0.06, 0.98, x, 0.72, z, GOLD);
         self.boxp(w * 0.55, 0.9, 0.6, x, 1.55, z - 0.82, WOOD);
+        self.cyl(true, 0.26, 0.30, 0.10, 8, x, 1.16, z - 0.72, GOLD);
+        let halo = self.at(x, 1.72, z - 0.86) * Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2);
+        self.g
+            .props
+            .add(&cylinder(0.38, 0.38, 0.03, 10), halo, hex(GOLD));
         let m = self.at(x, 1.42, z - 0.72);
         self.g.props.add(&capsule(0.2, 0.34, 2, 6), m, hex(GOLD));
         self.ball(true, 0.13, x, 1.86, z - 0.72, GOLD);
+        // Pair of glowing lotus altar lamps (光明燈)
+        for sx in [-1.0_f32, 1.0] {
+            let lx = x + sx * (w * 0.36);
+            self.cyl(true, 0.055, 0.075, 0.09, 6, lx, 1.15, z + 0.18, GOLD);
+            self.g.lamps.add(
+                &cylinder(0.032, 0.064, 0.20, 6),
+                self.at(lx, 1.29, z + 0.18),
+                hex(0xe2281a),
+            );
+        }
+        self.cyl(true, 0.62, 0.54, 0.03, 8, x, 1.12, z + 0.26, CREAM);
         for k in 0..5 {
             self.ball(
                 true,
@@ -488,6 +511,14 @@ impl B<'_> {
             );
         }
         self.cyl(true, 0.11, 0.09, 0.15, 6, x + 0.56, 1.18, z - 0.1, BRONZE);
+        for dx in [-0.025_f32, 0.0, 0.025] {
+            self.boxp(0.01, 0.16, 0.01, x + 0.56 + dx, 1.32, z - 0.1, 0xa8522a);
+            self.g.lamps.add(
+                &cuboid(0.016, 0.018, 0.016),
+                self.at(x + 0.56 + dx, 1.40, z - 0.1),
+                hex(0xff4220),
+            );
+        }
         self.seg(x - w / 2.0, z - 0.6, x + w / 2.0, z - 0.6);
         self.seg(x - w / 2.0, z + 0.6, x + w / 2.0, z + 0.6);
     }
@@ -659,6 +690,7 @@ pub fn build(origin: Vec2) -> TempleGeo {
     // the bronze incense burner, on three legs under a little roof
     {
         let (x, z) = (0.0, 8.4);
+        b.cyl(true, 1.32, 1.38, 0.08, 8, x, 0.04, z, GRANITE_D);
         b.cyl(true, 1.15, 1.25, 0.34, 8, x, 0.17, z, GRANITE);
         for k in 0..3 {
             let a = k as f32 / 3.0 * std::f32::consts::TAU;
@@ -681,19 +713,29 @@ pub fn build(origin: Vec2) -> TempleGeo {
         );
         for s in [-1.0_f32, 1.0] {
             b.boxp(0.12, 0.42, 0.34, x + s * 1.05, 1.5, z, GOLD);
+            let ear = b.at(x + s * 1.04, 1.64, z)
+                * Mat4::from_rotation_y(if s > 0.0 {
+                    std::f32::consts::FRAC_PI_2
+                } else {
+                    -std::f32::consts::FRAC_PI_2
+                });
+            b.g.props.add(
+                &torus(0.22, 0.05, 3, 8, std::f32::consts::PI),
+                ear,
+                hex(GOLD),
+            );
         }
         b.cyl(true, 0.72, 0.84, 0.1, 10, x, 1.7, z, 0x8f8878);
         for k in 0..9 {
             let a = k as f32 * 2.4;
             let d = 0.18 + (k % 3) as f32 * 0.2;
-            b.boxp(
-                0.025,
-                0.48,
-                0.025,
-                x + a.cos() * d,
-                1.95,
-                z + a.sin() * d,
-                0xa8522a,
+            let ix = x + a.cos() * d;
+            let iz = z + a.sin() * d;
+            b.boxp(0.025, 0.48, 0.025, ix, 1.95, iz, 0xa8522a);
+            b.g.lamps.add(
+                &cuboid(0.036, 0.036, 0.036),
+                b.at(ix, 2.20, iz),
+                hex(0xff4220),
             );
         }
         for k in 0..4 {
@@ -753,13 +795,18 @@ pub fn build(origin: Vec2) -> TempleGeo {
         let (x, z) = (s * 5.4, 21.0);
         let stone = 0xa29e94;
         b.boxp(1.2, 0.75, 1.2, x, 0.375, z, GRANITE_D);
+        b.boxp(1.28, 0.09, 1.28, x, 0.76, z, GRANITE);
         let m = b.at(x, 1.12, z) * Mat4::from_rotation_x(0.5);
         b.g.props.add(&capsule(0.3, 0.42, 2, 6), m, hex(stone));
         b.ball(true, 0.34, x, 1.68, z + 0.26, stone);
         b.ball(true, 0.2, x, 1.62, z + 0.54, 0x8a867c);
+        // Carved lion ears, curly stone mane & tail
         for k in [-1.0_f32, 1.0] {
+            b.boxp(0.12, 0.14, 0.10, x + k * 0.24, 1.98, z + 0.20, stone);
+            b.ball(true, 0.13, x + k * 0.30, 1.64, z + 0.14, 0x8d897f);
             b.boxp(0.17, 0.42, 0.2, x + k * 0.2, 0.96, z + 0.4, stone);
         }
+        b.boxp(0.12, 0.34, 0.14, x, 1.16, z - 0.32, 0x8d897f);
         b.ball(true, 0.12, x - s * 0.3, 1.02, z + 0.56, GOLD);
         b.seg(x - 0.6, z - 0.6, x + 0.6, z - 0.6);
         b.seg(x + 0.6, z - 0.6, x + 0.6, z + 0.6);
@@ -781,6 +828,7 @@ pub fn build(origin: Vec2) -> TempleGeo {
                 z,
                 if x.abs() < 4.0 { 0x3f4240 } else { GRANITE },
             );
+            b.cyl(false, 0.44, 0.48, 0.22, 8, ax + x, 0.56, z, GRANITE);
             b.boxb(0.92, 0.5, 0.92, ax + x, 0.25, z, GRANITE_D, 0.0);
             b.seg(ax + x - 0.4, z, ax + x + 0.4, z);
             b.seg(ax + x, z - 0.4, ax + x, z + 0.4);
@@ -789,6 +837,7 @@ pub fn build(origin: Vec2) -> TempleGeo {
         b.boxb(14.8, 0.08, 0.66, ax, 4.86, z, GOLD, 0.0);
         b.boxb(14.8, 0.08, 0.66, ax, 5.34, z, GOLD, 0.0);
         b.boxb(4.4, 1.05, 0.26, ax, 4.24, z, LACQUER, 0.0);
+        b.boxb(4.6, 0.08, 0.3, ax, 4.78, z, GOLD, 0.0);
         b.boxb(4.6, 0.08, 0.3, ax, 3.68, z, GOLD, 0.0);
         b.hall_roof(ax, z, 7.2, 2.9, 5.95, 0.95, 0.55, false, true);
         for s in [-1.0_f32, 1.0] {
@@ -796,6 +845,11 @@ pub fn build(origin: Vec2) -> TempleGeo {
         }
         for x in [-6.2, -4.1, 4.1, 6.2] {
             b.lantern(ax + x, 4.35, z);
+            b.g.lamps.add(
+                &cylinder(0.03, 0.045, 0.14, 6),
+                b.at(ax + x, 4.02, z),
+                hex(0xd8281c),
+            );
         }
     }
     g
@@ -1155,6 +1209,22 @@ mod tests {
         assert!(
             !g.tiles.is_empty() && !g.body.is_empty() && !g.props.is_empty() && !g.lamps.is_empty()
         );
+        for (name, m) in [
+            ("tiles", &g.tiles),
+            ("trim", &g.trim),
+            ("body", &g.body),
+            ("props", &g.props),
+            ("lamps", &g.lamps),
+        ] {
+            assert!(
+                m.pos.iter().flatten().all(|v| v.is_finite()),
+                "{name} non-finite"
+            );
+            assert!(
+                m.idx.iter().all(|&idx| (idx as usize) < m.pos.len()),
+                "{name} bad index"
+            );
+        }
         let obs = super::super::Obstacles::new(w.clone());
         for c in &CONTS {
             assert!(!obs.blocked(ORIGIN + c.p, 0.3), "{}", c.id);
