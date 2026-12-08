@@ -123,11 +123,19 @@ impl WorldData {
     }
 }
 
-/// The green H plate (label('H', '#1d6b34')): white frame and letter on green.
+/// The green H plate (label('H', '#1d6b34')): concrete apron border, white frame, yellow aiming ring, and white H.
 fn h_texture() -> Image {
     let mut c = Canvas::new(128, 128);
-    c.fill_rect(0.0, 0.0, 128.0, 128.0, css("#1d6b34"));
-    c.stroke_rect(6.0, 6.0, 116.0, 116.0, 8.0, css("#ffffff"));
+    c.fill_rect(0.0, 0.0, 128.0, 128.0, css("#5d635d"));
+    c.fill_rect(4.0, 4.0, 120.0, 120.0, css("#1d6b34"));
+    c.stroke_rect(8.0, 8.0, 112.0, 112.0, 6.0, css("#ffffff"));
+    let ring_pts: Vec<(f32, f32)> = (0..=32)
+        .map(|k| {
+            let a = k as f32 * std::f32::consts::TAU / 32.0;
+            (64.0 + a.cos() * 43.0, 64.0 + a.sin() * 43.0)
+        })
+        .collect();
+    c.polyline(&ring_pts, 4.5, css("#f0c430"));
     let w = css("#ffffff");
     c.fill_rect(38.0, 32.0, 12.0, 64.0, w);
     c.fill_rect(78.0, 32.0, 12.0, 64.0, w);
@@ -135,15 +143,407 @@ fn h_texture() -> Image {
     c.to_image(true, false)
 }
 
-/// EVAC sign: red plate with a white frame and bars standing in for the lettering.
+/// EVAC sign: emergency red plate with white border, rivets, and crisp block lettering "E V A C".
 fn sign_texture() -> Image {
     let mut c = Canvas::new(256, 64);
     c.fill_rect(0.0, 0.0, 256.0, 64.0, css("#b02020"));
     c.stroke_rect(3.0, 3.0, 250.0, 58.0, 4.0, css("#ffffff"));
-    for i in 0..4 {
-        c.fill_rect(40.0 + i as f32 * 48.0, 22.0, 32.0, 20.0, css("#ffffff"));
+    let w = css("#ffffff");
+    let rivet = css("#3a1212");
+    for (rx, ry) in [(10.0, 10.0), (242.0, 10.0), (10.0, 50.0), (242.0, 50.0)] {
+        c.fill_rect(rx, ry, 4.0, 4.0, rivet);
     }
+    // E
+    c.fill_rect(26.0, 14.0, 8.5, 36.0, w);
+    c.fill_rect(26.0, 14.0, 32.0, 7.5, w);
+    c.fill_rect(26.0, 28.0, 26.0, 7.0, w);
+    c.fill_rect(26.0, 42.5, 32.0, 7.5, w);
+    // V
+    c.line(80.0, 15.0, 99.0, 49.0, 8.5, w);
+    c.line(118.0, 15.0, 99.0, 49.0, 8.5, w);
+    // A
+    c.line(136.0, 49.0, 155.0, 15.0, 8.5, w);
+    c.line(174.0, 49.0, 155.0, 15.0, 8.5, w);
+    c.fill_rect(143.0, 34.0, 24.0, 7.0, w);
+    // C
+    c.fill_rect(194.0, 14.0, 8.5, 36.0, w);
+    c.fill_rect(194.0, 14.0, 32.0, 7.5, w);
+    c.fill_rect(194.0, 42.5, 32.0, 7.5, w);
     c.to_image(true, false)
+}
+
+/// Pure builder for static helipad furnishings (mast, braced signboard, perimeter cones, staging crate).
+/// Adds zero dynamic Bevy lights.
+fn build_helipad_props_mesh() -> MeshBuf {
+    let mut props = MeshBuf::default();
+    let mast_steel = hex(0xc4c8cc);
+    let dark_steel = hex(0x3a3e42);
+
+    // Tapered tubular aviation windsock mast with footing pad, base braces, and anemometer crossarm.
+    props.add(&cuboid(0.56, 0.08, 0.56), at(6.5, 0.04, 0.0), hex(0x7c807c));
+    props.add(
+        &cylinder(0.14, 0.16, 0.14, 8),
+        at(6.5, 0.12, 0.0),
+        dark_steel,
+    );
+    props.add(
+        &cylinder(0.055, 0.092, 5.0, 8),
+        at(6.5, 2.55, 0.0),
+        mast_steel,
+    );
+    for (y, col) in [(3.4, 0xd84020), (3.85, 0xf2f0ea), (4.3, 0xd84020)] {
+        props.add(&cylinder(0.072, 0.076, 0.38, 8), at(6.5, y, 0.0), hex(col));
+    }
+    for ang in [0.0_f32, 2.094, 4.188] {
+        let bx = 6.5 + ang.cos() * 0.14;
+        let bz = ang.sin() * 0.14;
+        props.add(
+            &cuboid(0.04, 0.72, 0.04),
+            trs(
+                [bx, 0.38, bz],
+                [ang.sin() * 0.35, 0.0, -ang.cos() * 0.35],
+                [1.0; 3],
+            ),
+            dark_steel,
+        );
+    }
+    props.add(&cuboid(0.42, 0.04, 0.04), at(6.5, 4.92, 0.0), dark_steel);
+    for sx in [-0.21_f32, 0.21] {
+        props.add(&sphere(0.048, 6, 4), at(6.5 + sx, 4.96, 0.0), mast_steel);
+    }
+
+    // Twin-post EVAC signboard frame weighted by burlap sandbags.
+    for px in [-7.85_f32, -5.15] {
+        props.add(
+            &cuboid(0.11, 2.55, 0.11),
+            at(px, 1.275, -0.04),
+            hex(0x52565a),
+        );
+        props.add(&cuboid(0.28, 0.06, 0.28), at(px, 0.03, -0.04), dark_steel);
+        props.add(
+            &cuboid(0.065, 1.55, 0.065),
+            trs([px, 0.72, -0.36], [0.42, 0.0, 0.0], [1.0; 3]),
+            dark_steel,
+        );
+    }
+    props.add(
+        &cuboid(3.48, 0.92, 0.05),
+        at(-6.5, 2.2, -0.04),
+        hex(0x3a3e42),
+    );
+    let sand_bag = sphere(0.22, 6, 4);
+    for (sx, sz, c) in [
+        (-7.85, 0.14, 0x8a7a58),
+        (-7.85, -0.22, 0x7a6c4c),
+        (-5.15, 0.14, 0x928260),
+        (-5.15, -0.22, 0x7c6e4e),
+    ] {
+        props.add(
+            &sand_bag,
+            trs([sx, 0.09, sz], [0.0, sx * 0.2, 0.0], [1.0, 0.45, 0.65]),
+            hex(c),
+        );
+    }
+
+    // 4 perimeter approach cones & painted amber unlit beacon domes (NO dynamic Bevy PointLight).
+    for (cx, cz) in [(-4.1, -4.1), (4.1, -4.1), (-4.1, 4.1), (4.1, 4.1)] {
+        props.add(&cuboid(0.38, 0.05, 0.38), at(cx, 0.025, cz), hex(0x4b4f52));
+        props.add(
+            &cylinder(0.04, 0.16, 0.46, 6),
+            at(cx, 0.28, cz),
+            hex(0xe85a1c),
+        );
+        props.add(
+            &cylinder(0.08, 0.11, 0.12, 6),
+            at(cx, 0.32, cz),
+            hex(0xf2efe8),
+        );
+        props.add(&sphere(0.055, 6, 4), at(cx, 0.52, cz), hex(0xff9c2a));
+    }
+
+    // Medevac staging crate and compact emergency case near the mast edge.
+    props.add(
+        &cuboid(0.84, 0.42, 0.56),
+        at(5.45, 0.21, -2.25),
+        hex(0x4b5838),
+    );
+    props.add(
+        &cuboid(0.86, 0.06, 0.58),
+        at(5.45, 0.39, -2.25),
+        hex(0x364028),
+    );
+    props.add(
+        &cuboid(0.46, 0.18, 0.34),
+        at(5.42, 0.51, -2.24),
+        hex(0xd4a22a),
+    );
+    props.add(
+        &cuboid(0.18, 0.04, 0.06),
+        at(5.42, 0.61, -2.24),
+        hex(0xc82824),
+    );
+
+    props
+}
+
+/// Pure builder for the striped orange-and-white aviation windsock pivoted at origin (`EvacFlag`).
+fn build_windsock_mesh() -> MeshBuf {
+    let mut sock = MeshBuf::default();
+    let hoop = torus(0.19, 0.02, 4, 12, std::f32::consts::TAU);
+    sock.add(
+        &hoop,
+        trs([0.24, -0.02, 0.0], [0.0, FRAC_PI_2, 0.0], [1.0; 3]),
+        hex(0x3c4044),
+    );
+    for (dy, dz) in [(0.19, 0.0), (-0.19, 0.0), (0.0, 0.19), (0.0, -0.19)] {
+        let len = (0.24_f32 * 0.24 + dy * dy + dz * dz).sqrt();
+        let yaw = (-dz).atan2(0.24);
+        let pitch = dy.atan2(0.24);
+        sock.add(
+            &cuboid(len, 0.014, 0.014),
+            trs(
+                [0.12, dy * 0.5 - 0.01, dz * 0.5],
+                [0.0, yaw, pitch],
+                [1.0; 3],
+            ),
+            hex(0x4e5256),
+        );
+    }
+    let segs: [(f32, f32, f32, u32); 5] = [
+        (0.39, 0.19, 0.165, 0xf56e12),
+        (0.67, 0.165, 0.142, 0xf2efe8),
+        (0.95, 0.142, 0.120, 0xf56e12),
+        (1.23, 0.120, 0.100, 0xf2efe8),
+        (1.51, 0.100, 0.082, 0xf56e12),
+    ];
+    for (i, (x, rb, rt, col)) in segs.into_iter().enumerate() {
+        let droop_y = -0.025 - i as f32 * 0.032;
+        let tilt = -0.09 - i as f32 * 0.03;
+        sock.add(
+            &cylinder(rt, rb, 0.29, 10),
+            trs([x, droop_y, 0.0], [0.0, 0.0, -FRAC_PI_2 + tilt], [1.0; 3]),
+            hex(col),
+        );
+    }
+    sock
+}
+
+/// Pure builder for the Dadaocheng-style timber wharf jetty and moored rescue RHIB inflatable boat.
+/// Adds zero dynamic Bevy lights and fits within x in [-4.5, +2.0], z in [-1.35, +1.35].
+fn build_boat_and_wharf_mesh() -> MeshBuf {
+    let mut boat = MeshBuf::default();
+
+    // ---- Moored Rescue RHIB Inflatable Boat (centered near x = 0.0, z = 0.0)
+    let tube_col = hex(0x282d33);
+    let stripe_col = hex(0xe26218);
+    let hull_col = hex(0x3a3f45);
+    let deck_col = hex(0x5b4e40);
+
+    // Port and starboard neoprene pontoons + bright orange Coast-Guard rub-strake stripe
+    for sz in [-0.62_f32, 0.62] {
+        boat.add(
+            &capsule(0.28, 2.15, 4, 10),
+            trs([-0.05, 0.34, sz], [0.0, 0.0, FRAC_PI_2], [1.0; 3]),
+            tube_col,
+        );
+        boat.add(
+            &cuboid(2.05, 0.085, 0.07),
+            trs(
+                [-0.05, 0.34, sz + sz.signum() * 0.255],
+                [0.0, 0.0, 0.0],
+                [1.0; 3],
+            ),
+            stripe_col,
+        );
+        // Grab-line cleat patches
+        for gx in [-0.65_f32, 0.05, 0.75] {
+            boat.add(&cuboid(0.16, 0.04, 0.09), at(gx, 0.62, sz), hex(0x1b1e22));
+        }
+    }
+    // Curved bow collar connecting port and starboard tubes forward at +X
+    boat.add(
+        &capsule(0.27, 0.92, 4, 10),
+        trs([1.22, 0.38, 0.0], [FRAC_PI_2, 0.0, 0.0], [1.0; 3]),
+        tube_col,
+    );
+    boat.add(
+        &cylinder(0.23, 0.28, 0.65, 10),
+        trs([1.48, 0.44, 0.0], [0.0, 0.0, -FRAC_PI_2 - 0.16], [1.0; 3]),
+        tube_col,
+    );
+    // Rigid deck floor and nonslip traction slats
+    boat.add(&cuboid(2.45, 0.14, 1.10), at(0.0, 0.15, 0.0), hull_col);
+    for sx in 0..5 {
+        let px = -0.95 + sx as f32 * 0.48;
+        boat.add(&cuboid(0.36, 0.04, 0.92), at(px, 0.24, 0.0), deck_col);
+    }
+    // Fore and aft marine bench thwarts
+    boat.add(
+        &cuboid(0.32, 0.07, 1.04),
+        at(0.62, 0.44, 0.0),
+        hex(0x4b535a),
+    );
+    boat.add(
+        &cuboid(0.32, 0.07, 1.04),
+        at(-0.55, 0.44, 0.0),
+        hex(0x4b535a),
+    );
+    // Bright orange lifebuoy on forward thwart with white reflective bands
+    boat.add(
+        &torus(0.20, 0.05, 6, 12, std::f32::consts::TAU),
+        trs([0.64, 0.53, -0.18], [FRAC_PI_2, 0.0, 0.0], [1.0; 3]),
+        hex(0xe85a1c),
+    );
+    for (bx, bz) in [(0.64, -0.38), (0.64, 0.02)] {
+        boat.add(&cuboid(0.09, 0.105, 0.07), at(bx, 0.53, bz), hex(0xf2efe8));
+    }
+    // Coiled hemp painter line at the bow
+    boat.add(
+        &torus(0.14, 0.032, 4, 10, std::f32::consts::TAU),
+        trs([1.15, 0.27, 0.14], [FRAC_PI_2, 0.0, 0.0], [1.0; 3]),
+        hex(0xb79b6b),
+    );
+    // Stowed emergency oar along port inner tube
+    boat.add(
+        &cuboid(1.55, 0.04, 0.04),
+        at(-0.05, 0.50, -0.38),
+        hex(0xc2c6ca),
+    );
+    boat.add(
+        &cuboid(0.36, 0.02, 0.14),
+        at(0.78, 0.50, -0.38),
+        hex(0xe26218),
+    );
+    // Rigid stern transom & detailed outboard motor (facing rearward toward -X)
+    boat.add(&cuboid(0.14, 0.58, 1.12), at(-1.26, 0.36, 0.0), hull_col);
+    boat.add(
+        &cuboid(0.42, 0.36, 0.28),
+        at(-1.46, 0.72, 0.0),
+        hex(0x262a30),
+    );
+    boat.add(
+        &cuboid(0.43, 0.07, 0.29),
+        at(-1.46, 0.74, 0.0),
+        hex(0xc83226),
+    );
+    boat.add(
+        &cuboid(0.12, 0.54, 0.10),
+        at(-1.42, 0.30, 0.0),
+        hex(0x464c52),
+    );
+    boat.add(
+        &cuboid(0.24, 0.03, 0.18),
+        at(-1.45, 0.14, 0.0),
+        hex(0x464c52),
+    );
+    boat.add(
+        &cylinder(0.05, 0.02, 0.18, 6),
+        trs([-1.54, 0.06, 0.0], [0.0, 0.0, FRAC_PI_2], [1.0; 3]),
+        hex(0x202226),
+    );
+    // Steering tiller arm extending forward into the stern bench
+    boat.add(
+        &cuboid(0.55, 0.045, 0.045),
+        trs([-1.06, 0.64, 0.08], [0.0, 0.0, 0.18], [1.0; 3]),
+        hex(0x1f2226),
+    );
+
+    // ---- Dadaocheng Timber Wharf Jetty (x in [-4.35, -1.95], z in [-1.25, +1.25])
+    let stringer_col = hex(0x4a3420);
+    let piling_col = hex(0x3d2c1c);
+    // Creosote timber pilings + damp moss collars + metal cap plates
+    for (x, z) in [
+        (-2.08_f32, 1.12_f32),
+        (-2.08, -1.12),
+        (-3.16, 1.12),
+        (-3.16, -1.12),
+        (-4.24, 1.12),
+        (-4.24, -1.12),
+    ] {
+        boat.add(&cylinder(0.095, 0.105, 1.25, 7), at(x, 0.18, z), piling_col);
+        boat.add(
+            &cylinder(0.102, 0.106, 0.24, 7),
+            at(x, -0.02, z),
+            hex(0x394b34),
+        );
+        boat.add(
+            &cylinder(0.11, 0.11, 0.05, 7),
+            at(x, 0.81, z),
+            hex(0x52565a),
+        );
+    }
+    // Longitudinal timber under-deck stringers & diagonal cross braces
+    for z in [-0.88_f32, 0.0, 0.88] {
+        boat.add(&cuboid(2.42, 0.12, 0.12), at(-3.16, 0.24, z), stringer_col);
+    }
+    boat.add(
+        &cuboid(0.08, 0.10, 2.18),
+        trs([-2.08, 0.14, 0.0], [0.12, 0.0, 0.0], [1.0; 3]),
+        stringer_col,
+    );
+    // 7 varied cypress wharf deck planks + edge wheel-guard curbs
+    for i in 0..7 {
+        let tone = [0x735234, 0x66482d, 0x7d5b3b][i % 3];
+        boat.add(
+            &cuboid(0.32, 0.085, 2.38),
+            place(-2.08 - i as f32 * 0.36, 0.34, 0.0, 0.0),
+            hex(tone),
+        );
+    }
+    for sz in [-1.14_f32, 1.14] {
+        boat.add(
+            &cuboid(2.42, 0.09, 0.11),
+            at(-3.16, 0.42, sz),
+            hex(0x5a4028),
+        );
+    }
+    // Mooring bollards with coiled hemp line running toward the RHIB transom
+    for bz in [-0.78_f32, 0.78] {
+        boat.add(
+            &cylinder(0.07, 0.08, 0.34, 6),
+            at(-2.06, 0.55, bz),
+            hex(0x2e3134),
+        );
+        boat.add(
+            &torus(0.11, 0.025, 4, 10, std::f32::consts::TAU),
+            trs([-2.06, 0.42, bz], [FRAC_PI_2, 0.0, 0.0], [1.0; 3]),
+            hex(0xb79b6b),
+        );
+    }
+    boat.add(
+        &cuboid(0.72, 0.028, 0.028),
+        trs([-1.68, 0.44, 0.68], [0.0, 0.16, 0.04], [1.0; 3]),
+        hex(0xb79b6b),
+    );
+    // Emergency water supply drum & waterproof medical drybox on the dock deck
+    boat.add(
+        &cylinder(0.22, 0.22, 0.56, 8),
+        at(-3.65, 0.66, 0.72),
+        hex(0x2d5e8e),
+    );
+    boat.add(
+        &cuboid(0.46, 0.24, 0.34),
+        at(-3.18, 0.50, 0.74),
+        hex(0xd86018),
+    );
+    // Unlit Dadaocheng-style dark-iron riverside dock post lamp (emissive-free glass, zero lights)
+    boat.add(
+        &cylinder(0.032, 0.045, 1.75, 6),
+        at(-4.16, 1.24, -0.96),
+        hex(0x2a2d30),
+    );
+    boat.add(
+        &cuboid(0.22, 0.24, 0.22),
+        at(-4.16, 2.15, -0.96),
+        hex(0xe8b864),
+    );
+    boat.add(
+        &cuboid(0.28, 0.06, 0.28),
+        at(-4.16, 2.30, -0.96),
+        hex(0x2a2d30),
+    );
+
+    boat
 }
 
 pub(super) fn spawn_evac(
@@ -174,12 +574,9 @@ pub(super) fn spawn_evac(
     let h_mat = tex(h_texture(), &mut images, &mut mats);
     let sign_mat = tex(sign_texture(), &mut images, &mut mats);
 
-    // Helipad: H plate, pulsing ring, flag pole, sign post, red flare.
-    let mut props = MeshBuf::default();
-    props.add(&cuboid(0.12, 5.0, 0.12), at(6.5, 2.5, 0.0), hex(0xcccccc));
-    props.add(&cuboid(0.1, 2.2, 0.1), at(-6.5, 1.1, 0.05), hex(0x666666));
-    let mut flag = MeshBuf::default();
-    flag.add(&cuboid(1.4, 0.8, 0.04), at(0.7, 0.0, 0.0), hex(0xff7a00));
+    // Helipad: H plate, pulsing ring, windsock mast, braced EVAC sign, perimeter cones, red flare.
+    let props = build_helipad_props_mesh();
+    let flag = build_windsock_mesh();
     let ring = torus(5.6, 0.4, 2, 40, std::f32::consts::TAU);
     let mut ring_flat = MeshBuf::default();
     ring_flat.add_white(
@@ -210,10 +607,10 @@ pub(super) fn spawn_evac(
                 EvacFlag,
                 Mesh3d(meshes.add(flag.into_mesh())),
                 MeshMaterial3d(mats.add(StandardMaterial {
-                    emissive: LinearRgba::rgb(0.3, 0.14, 0.0),
+                    emissive: LinearRgba::rgb(0.24, 0.11, 0.0),
                     ..default()
                 })),
-                Transform::from_xyz(6.5, 4.5, 0.0),
+                Transform::from_xyz(6.5, 4.65, 0.0),
             ));
             c.spawn((
                 Mesh3d(meshes.add(plane(3.4, 0.85).into_mesh())),
@@ -253,25 +650,8 @@ pub(super) fn spawn_evac(
             ));
         });
 
-    // Boat: the dark inflatable lying across the bank (CapsuleGeometry(0.6, 2.4) rotZ π/2),
-    // plus a short plank jetty so the spot reads as a dock.
-    let mut boat = MeshBuf::default();
-    boat.add(
-        &capsule(0.6, 2.4, 3, 8),
-        trs([0.0, 0.4, 0.0], [0.0, 0.0, FRAC_PI_2], [1.0; 3]),
-        hex(0x2a2a2a),
-    );
-    boat.add(&cuboid(0.9, 0.3, 0.9), at(1.2, 0.9, 0.0), hex(0x3a3a3a));
-    for i in 0..5 {
-        boat.add(
-            &cuboid(0.35, 0.08, 2.4),
-            place(-2.2 - i as f32 * 0.42, 0.25, 0.0, 0.0),
-            hex(0x6b4a2e),
-        );
-    }
-    for (x, z) in [(-2.0, 1.1), (-2.0, -1.1), (-4.0, 1.1), (-4.0, -1.1)] {
-        boat.add(&cylinder(0.08, 0.08, 1.0, 6), at(x, 0.0, z), hex(0x4a3420));
-    }
+    // Boat: moored rescue RHIB beside the Dadaocheng-style timber wharf jetty.
+    let boat = build_boat_and_wharf_mesh();
     let b = sites.boat_hull();
     commands.spawn((
         EvacMarker::Boat,
@@ -357,5 +737,40 @@ mod tests {
         for b in &s.boat_spots {
             assert!(w.bld_at(b.pos).is_none());
         }
+    }
+
+    #[test]
+    fn evac_wharf_rhib_and_helipad_meshes_are_valid_and_bounded() {
+        for (name, m, y_min, y_max) in [
+            (
+                "helipad_props",
+                super::build_helipad_props_mesh(),
+                -0.05,
+                5.2,
+            ),
+            ("windsock", super::build_windsock_mesh(), -0.45, 0.35),
+            ("boat_wharf", super::build_boat_and_wharf_mesh(), -0.55, 2.5),
+        ] {
+            assert!(!m.is_empty(), "{name} should not be empty");
+            assert!(
+                m.pos.iter().all(|p| p.iter().all(|v| v.is_finite())),
+                "{name} contains non-finite vertices"
+            );
+            assert!(
+                m.idx.iter().all(|&i| (i as usize) < m.pos.len()),
+                "{name} contains out-of-range index"
+            );
+            let (lo, hi) = m.aabb();
+            assert!(
+                lo.y >= y_min && hi.y <= y_max,
+                "{name} y bounds {lo:?}..{hi:?}"
+            );
+        }
+        let h_img = super::h_texture();
+        assert_eq!(h_img.width(), 128);
+        assert_eq!(h_img.height(), 128);
+        let sign_img = super::sign_texture();
+        assert_eq!(sign_img.width(), 256);
+        assert_eq!(sign_img.height(), 64);
     }
 }
