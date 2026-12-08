@@ -435,9 +435,68 @@ pub fn build(road: &[Vec2], crossing: impl Fn(Vec2) -> bool) -> Huaxi {
                     let t = fr.place() * geom::at(x, 0.98, len / 2.0 - 1.05 + k as f32 * 0.35);
                     h.base.add(&cylinder(0.09, 0.07, 0.09, 6), t, hex(c));
                 }
+                // Deterministic stainless soup/braised pot & sneeze-shield frame (zero RNG calls)
+                let pot_t = fr.place() * geom::at(a + s * 0.16, 0.99, len / 2.0 + 0.85);
+                h.base
+                    .add(&cylinder(0.18, 0.17, 0.14, 8), pot_t, hex(0xbac2c8));
+                h.base.add(
+                    &cylinder(0.15, 0.15, 0.02, 8),
+                    fr.place() * geom::at(a + s * 0.16, 1.06, len / 2.0 + 0.85),
+                    hex(0x4e321a),
+                );
+                for lz in [len / 2.0 - 1.24, len / 2.0 + 1.24] {
+                    bx(
+                        &mut h.base,
+                        fr,
+                        0.04,
+                        0.48,
+                        0.04,
+                        a - s * 0.42,
+                        1.17,
+                        lz,
+                        0x9ca4aa,
+                        0.0,
+                    );
+                }
+                bx(
+                    &mut h.base,
+                    fr,
+                    0.04,
+                    0.04,
+                    2.52,
+                    a - s * 0.42,
+                    1.40,
+                    len / 2.0,
+                    0xc2cacf,
+                    0.0,
+                );
+                // Sculpted red plastic round stools with center finger-hole
                 for l in [len / 2.0 - 0.7, len / 2.0 + 0.7] {
-                    let t = fr.place() * geom::at(a - s * 0.86, 0.21, l);
-                    h.base.add(&cylinder(0.16, 0.16, 0.42, 6), t, hex(0xc8281c));
+                    let sx = a - s * 0.86;
+                    h.base.add(
+                        &cylinder(0.165, 0.155, 0.05, 8),
+                        fr.place() * geom::at(sx, 0.40, l),
+                        hex(0xc8281c),
+                    );
+                    h.base.add(
+                        &cylinder(0.022, 0.022, 0.055, 6),
+                        fr.place() * geom::at(sx, 0.402, l),
+                        hex(0x28100c),
+                    );
+                    for (lx, lz) in [(-0.09, -0.09), (0.09, -0.09), (-0.09, 0.09), (0.09, 0.09)] {
+                        bx(
+                            &mut h.base,
+                            fr,
+                            0.045,
+                            0.38,
+                            0.045,
+                            sx + lx,
+                            0.19,
+                            l + lz,
+                            0xb02218,
+                            0.0,
+                        );
+                    }
                 }
                 let (c0, c1) = (fr.at(a, len / 2.0 - 1.3), fr.at(a, len / 2.0 + 1.3));
                 let o = fr.n * 0.44;
@@ -453,10 +512,34 @@ pub fn build(road: &[Vec2], crossing: impl Fn(Vec2) -> bool) -> Huaxi {
                 });
             }
         }
-        // red lanterns down the middle
+        // red lanterns down the middle with gold caps, tassels & suspension rod
         if i % 2 == 1 {
             let t = fr.place() * geom::at(0.0, 5.2, len / 2.0);
             h.roof_lamps.add(&sphere(0.28, 8, 5), t, hex(0xe0301c));
+            for dy in [-0.26_f32, 0.26] {
+                h.roof_lamps.add(
+                    &cylinder(0.14, 0.14, 0.06, 6),
+                    fr.place() * geom::at(0.0, 5.2 + dy, len / 2.0),
+                    hex(0xe8b818),
+                );
+            }
+            h.roof_lamps.add(
+                &cylinder(0.032, 0.052, 0.18, 6),
+                fr.place() * geom::at(0.0, 4.84, len / 2.0),
+                hex(0xd8281c),
+            );
+            bx(
+                &mut h.roof,
+                fr,
+                0.03,
+                1.9,
+                0.03,
+                0.0,
+                6.4,
+                len / 2.0,
+                0x202428,
+                0.0,
+            );
         }
     }
     // ---- the gate at each end: red pillars, gold beams, the lit plaque, a tiered roof
@@ -473,6 +556,21 @@ pub fn build(road: &[Vec2], crossing: impl Fn(Vec2) -> bool) -> Huaxi {
                 &mut h.walls
             }
             .add(&cylinder(0.42, 0.46, 7.2, 10), t, hex(0xb3201a));
+            if fr.near(s) {
+                &mut h.near
+            } else {
+                &mut h.walls
+            }
+            .add(
+                &cylinder(0.48, 0.48, 0.18, 10),
+                fr.place() * geom::at(s * (HW + 0.5), 5.65, 0.0),
+                hex(0xd8a93a),
+            );
+            h.base.add(
+                &cylinder(0.56, 0.62, 0.26, 8),
+                fr.place() * geom::at(s * (HW + 0.5), 0.80, 0.0),
+                hex(0x8a867e),
+            );
             bx(
                 &mut h.base,
                 fr,
@@ -489,6 +587,20 @@ pub fn build(road: &[Vec2], crossing: impl Fn(Vec2) -> bool) -> Huaxi {
                 .push((fr.at(s * (HW + 0.9), -0.5), fr.at(s * (HW + 0.1), 0.5)));
         }
         let span = HW * 2.0 + 2.4;
+        for ax in [-3.4_f32, -1.2, 1.2, 3.4] {
+            bx(
+                &mut h.roof,
+                fr,
+                0.34,
+                0.24,
+                0.72,
+                ax,
+                5.56,
+                0.0,
+                0xd8a93a,
+                0.0,
+            );
+        }
         bx(
             &mut h.roof,
             fr,
@@ -555,6 +667,18 @@ pub fn build(road: &[Vec2], crossing: impl Fn(Vec2) -> bool) -> Huaxi {
         for a in [-3.2, -1.1, 1.1, 3.2] {
             let t = fr.place() * geom::at(a, 5.3, 0.0);
             h.roof_lamps.add(&sphere(0.24, 8, 5), t, hex(0xe0301c));
+            for dy in [-0.22_f32, 0.22] {
+                h.roof_lamps.add(
+                    &cylinder(0.12, 0.12, 0.05, 6),
+                    fr.place() * geom::at(a, 5.3 + dy, 0.0),
+                    hex(0xe8b818),
+                );
+            }
+            h.roof_lamps.add(
+                &cylinder(0.028, 0.044, 0.15, 6),
+                fr.place() * geom::at(a, 4.98, 0.0),
+                hex(0xd8281c),
+            );
         }
     }
     h
@@ -917,6 +1041,23 @@ mod tests {
         assert!(h.frames.len() > 30, "about 184 m of street");
         assert!(h.conts.len() >= 10, "stalls to search");
         assert!(!h.glass.is_empty() && !h.tiles.is_empty() && !h.signs.is_empty());
+        for (name, m) in [
+            ("walls", &h.walls),
+            ("near", &h.near),
+            ("roof", &h.roof),
+            ("base", &h.base),
+            ("floor", &h.floor),
+            ("tiles", &h.tiles),
+        ] {
+            assert!(
+                m.pos.iter().flatten().all(|v| v.is_finite()),
+                "{name} non-finite"
+            );
+            assert!(
+                m.idx.iter().all(|&idx| (idx as usize) < m.pos.len()),
+                "{name} bad index"
+            );
+        }
         let w = super::super::world();
         let obstacles = super::super::Obstacles::new(w.clone());
         // the walkway down the middle stays open from gate to gate

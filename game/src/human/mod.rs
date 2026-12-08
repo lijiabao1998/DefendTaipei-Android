@@ -1005,4 +1005,55 @@ mod tests {
             assert!(!model.cloth.is_empty());
         }
     }
+
+    #[test]
+    fn all_roles_and_faction_rigs_build_valid_bounded_geometry() {
+        let check_rig = |label: &str, opts: RigOpts| {
+            let model = rig::make_rig(&opts);
+            assert!(!model.skin.is_empty(), "{label} skin should not be empty");
+            assert!(!model.cloth.is_empty(), "{label} cloth should not be empty");
+            let total_verts: usize = model
+                .skin
+                .iter()
+                .chain(&model.cloth)
+                .map(|(_, m)| {
+                    assert!(
+                        m.pos.iter().flatten().all(|v| v.is_finite()),
+                        "{label} non-finite pos"
+                    );
+                    assert!(
+                        m.nrm.iter().flatten().all(|v| v.is_finite()),
+                        "{label} non-finite nrm"
+                    );
+                    assert!(
+                        m.idx.iter().all(|&i| (i as usize) < m.pos.len()),
+                        "{label} bad index"
+                    );
+                    m.vcount()
+                })
+                .sum();
+            assert!(
+                total_verts <= 12_000,
+                "{label} rig vertices {total_verts} exceeded budget"
+            );
+        };
+        for role in &crate::roles::ROLES {
+            for gender in [Gender::Male, Gender::Female] {
+                check_rig(
+                    role.id,
+                    player_opts(SelectedRole {
+                        id: role.id,
+                        gender,
+                    }),
+                );
+            }
+        }
+        check_rig("pla", RigOpts::soldier("qbz191"));
+        let mut roc = RigOpts::soldier("t91");
+        roc.outfit = "roc";
+        check_rig("roc", roc);
+        let mut jsdf = RigOpts::soldier("type20");
+        jsdf.outfit = "jsdf";
+        check_rig("jsdf", jsdf);
+    }
 }

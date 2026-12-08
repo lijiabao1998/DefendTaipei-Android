@@ -482,7 +482,7 @@ fn spawn_liaison(mut commands: Commands) {
                 soldier: true,
                 jacket: None,
                 pack: None,
-                outfit: "",
+                outfit: "jsdf",
                 gun: "type20",
                 helmet: "",
                 vest: "",
