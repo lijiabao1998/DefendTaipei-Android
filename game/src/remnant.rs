@@ -25,12 +25,13 @@ use crate::dialogue::{
     TalkTo,
 };
 use crate::game_flow::{Campaign, GameFlow};
+use crate::geom::{MeshBuf, cuboid, cylinder, hex, place, sphere, torus, trs};
 use crate::human::anim::AnimState;
 use crate::human::rig::RigOpts;
 use crate::human::{Driver, Humanoid, RigAnim};
 use crate::i18n::{Language, tr};
 use crate::inventory::Inventory;
-use crate::map::fortify::{BAG, RemnantSite};
+use crate::map::fortify::{BAG, Checkpoint, RemnantSite};
 use crate::player::Player;
 use crate::survival::Shelter;
 use crate::ui::PauseOpen;
@@ -340,7 +341,102 @@ pub fn flag_image() -> Image {
     )
 }
 
-/// `flagPole`: a 3.2 m steel pole and a 1.2 × 0.8 m double-sided flag.
+#[inline]
+fn add_pillowed_sandbag(buf: &mut MeshBuf, bag: &MeshBuf, p: [f32; 3], yaw: f32, tone: u32) {
+    buf.add(bag, trs(p, [0.0, yaw, 0.0], [1.0, 1.0, 1.0]), hex(tone));
+}
+
+fn build_sandbag_unit() -> MeshBuf {
+    let mut bag = MeshBuf::default();
+    let body = sphere(0.30, 8, 5);
+    bag.add(
+        &body,
+        trs([0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [1.05, 0.48, 0.72]),
+        [1.0; 4],
+    );
+    // Pinched sewn end ears along local ±X so stacked bags read as cloth sacks, not blocks.
+    let ear = cuboid(0.055, 0.09, 0.24);
+    for sx in [-0.295, 0.295] {
+        bag.add(&ear, place(sx, 0.01, 0.0, 0.0), [0.92, 0.90, 0.88, 1.0]);
+    }
+    bag
+}
+
+/// Pure mesh builder for the weighted ROC flagpole assembly (base, sandbag collar, cleat, brass finial).
+fn build_flagpole_mesh() -> MeshBuf {
+    let mut m = MeshBuf::default();
+    let steel = hex(0x32382c);
+    let bag = build_sandbag_unit();
+    m.add(&cuboid(0.34, 0.06, 0.34), place(0.0, 0.03, 0.0, 0.0), steel);
+    m.add(
+        &cylinder(0.075, 0.095, 0.20, 8),
+        place(0.0, 0.13, 0.0, 0.0),
+        hex(0x282d24),
+    );
+    for i in 0..4 {
+        let a = i as f32 * std::f32::consts::FRAC_PI_2 + 0.35;
+        let tone = [0x8e7d5a, 0x7c6e4e, 0x9c8b68, 0x6f6246][i];
+        add_pillowed_sandbag(
+            &mut m,
+            &bag,
+            [a.cos() * 0.22, 0.12, a.sin() * 0.22],
+            -a + std::f32::consts::FRAC_PI_2,
+            tone,
+        );
+    }
+    m.add(
+        &cylinder(0.026, 0.042, 3.25, 8),
+        place(0.0, 1.625, 0.0, 0.0),
+        steel,
+    );
+    m.add(
+        &cuboid(0.05, 0.14, 0.045),
+        place(0.032, 1.32, 0.0, 0.0),
+        hex(0x6e736b),
+    );
+    m.add(
+        &sphere(0.058, 8, 6),
+        place(0.0, 3.28, 0.0, 0.0),
+        hex(0xd6b04b),
+    );
+    m
+}
+
+/// Pure mesh builder for the double-sided, gently rippling ROC flag cloth.
+fn build_flag_cloth_mesh() -> MeshBuf {
+    const SEGS_X: usize = 6;
+    const W: f32 = 1.2;
+    const H: f32 = 0.8;
+    let mut m = MeshBuf::default();
+    let cols = SEGS_X + 1;
+    for i in 0..=SEGS_X {
+        let t = i as f32 / SEGS_X as f32;
+        let x = -W * 0.5 + t * W;
+        let z = (t * std::f32::consts::PI * 1.65).sin() * 0.055 * t;
+        let dz_dx = 0.055
+            * ((t * std::f32::consts::PI * 1.65).sin()
+                + t * std::f32::consts::PI * 1.65 * (t * std::f32::consts::PI * 1.65).cos())
+            / W;
+        let n = Vec3::new(-dz_dx, 0.0, 1.0).normalize();
+        for &(y, v) in &[(H * 0.5, 0.0_f32), (-H * 0.5, 1.0_f32)] {
+            m.pos.push([x, y, z]);
+            m.nrm.push(n.into());
+            m.uv.push([t, v]);
+            m.col.push([1.0; 4]);
+        }
+    }
+    let _ = cols;
+    for i in 0..SEGS_X as u32 {
+        let a = i * 2;
+        let b = a + 1;
+        let c = a + 2;
+        let d = a + 3;
+        m.idx.extend_from_slice(&[a, b, c, b, d, c]);
+    }
+    m
+}
+
+/// `flagPole`: weighted sandbag-anchored steel pole, brass finial, and rippling double-sided ROC flag.
 pub fn spawn_flag(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -351,14 +447,18 @@ pub fn spawn_flag(
 ) {
     let pole = commands
         .spawn((
-            Mesh3d(meshes.add(Cylinder::new(0.035, 3.2))),
-            MeshMaterial3d(materials.add(Color::srgb(0.17, 0.19, 0.13))),
-            Transform::from_xyz(at.x, 1.6, at.y),
+            Mesh3d(meshes.add(build_flagpole_mesh().into_mesh())),
+            MeshMaterial3d(materials.add(StandardMaterial {
+                perceptual_roughness: 0.72,
+                metallic: 0.25,
+                ..default()
+            })),
+            Transform::from_xyz(at.x, 0.0, at.y),
         ))
         .id();
     let cloth = commands
         .spawn((
-            Mesh3d(meshes.add(Rectangle::new(1.2, 0.8))),
+            Mesh3d(meshes.add(build_flag_cloth_mesh().into_mesh())),
             MeshMaterial3d(materials.add(StandardMaterial {
                 base_color_texture: Some(images.add(flag_image())),
                 double_sided: true,
@@ -370,6 +470,316 @@ pub fn spawn_flag(
         ))
         .id();
     commands.entity(parent).add_children(&[pole, cloth]);
+}
+
+/// Builds the full merged fortified outpost mesh for a ROC remnant corner (pillowed sandbags,
+/// firing-step duckboards, low concertina wire coils, stacked ammo crates, jerrycan, and radio).
+fn build_remnant_site_mesh(site: &RemnantSite, index: usize) -> MeshBuf {
+    let mut buf = MeshBuf::default();
+    let bag = build_sandbag_unit();
+    let mut seed = 0x524f_4330_u32 ^ (index as u32).wrapping_mul(0x9e37_79b9);
+    let mut rnd = || {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 8) as f32 / (1u32 << 24) as f32
+    };
+    const TONES: [u32; 4] = [0x8e7d5a, 0x7c6e4e, 0x9c8b68, 0x6f6246];
+    let walls = site.walls();
+    for wall in &walls {
+        for (p, yaw) in wall.bags() {
+            let tone = TONES[(rnd() * TONES.len() as f32) as usize % TONES.len()];
+            let jitter = (rnd() - 0.5) * 0.14;
+            add_pillowed_sandbag(
+                &mut buf,
+                &bag,
+                [p[0], p[1] * 0.92, p[2]],
+                yaw + jitter,
+                tone,
+            );
+        }
+    }
+
+    let u = Vec2::from_angle(site.ang);
+    let perp = Vec2::new(-u.y, u.x);
+    let front = walls[0];
+    let _ = BAG;
+
+    // Wooden firing-step duckboards just inside the front wall so defenders' boots stay clear of mud.
+    let duck_c = front.c - u * 0.58;
+    for runner_x in [-0.92_f32, 0.0, 0.92] {
+        let p = duck_c + perp * runner_x;
+        buf.add(
+            &cuboid(0.06, 0.025, 0.44),
+            place(p.x, 0.0125, p.y, -site.ang - std::f32::consts::FRAC_PI_2),
+            hex(0x4c3a28),
+        );
+    }
+    for slat in 0..3 {
+        let offset_u = (slat as f32 - 1.0) * 0.135;
+        let p = duck_c + u * offset_u;
+        let tone = [0x765b3d, 0x654c32, 0x7e6343][slat];
+        buf.add(
+            &cuboid(2.75, 0.024, 0.095),
+            place(p.x, 0.036, p.y, -front.ang),
+            hex(tone),
+        );
+    }
+
+    // Low street-facing concertina wire coils & timber X-pickets kept below 0.52 m so 1 m sandbag LoS stays clean.
+    let wire_line = front.c + u * 0.46;
+    let ring = torus(0.21, 0.014, 4, 10, std::f32::consts::TAU);
+    let ring_yaw = -site.ang + 0.25;
+    for k in 0..6 {
+        let off = (k as f32 - 2.5) * 0.46;
+        let wp = wire_line + perp * off;
+        buf.add(
+            &ring,
+            trs(
+                [wp.x, 0.22, wp.y],
+                [0.22, ring_yaw + (k as f32) * 0.18, 0.0],
+                [1.0; 3],
+            ),
+            hex(0x595c58),
+        );
+    }
+    let picket = cuboid(0.045, 0.54, 0.045);
+    for side in [-1.25_f32, 0.0, 1.25] {
+        let pp = wire_line + perp * side;
+        for tilt in [-0.46_f32, 0.46] {
+            buf.add(
+                &picket,
+                trs([pp.x, 0.24, pp.y], [tilt, -front.ang, 0.0], [1.0; 3]),
+                hex(0x5c4630),
+            );
+        }
+    }
+
+    // Inner flank tactical supply corner (clear of all four defenders and gear crate).
+    let supply = site.p + perp * 1.78 - u * 0.62;
+    let yaw_crate = -site.ang + 0.18;
+    buf.add(
+        &cuboid(0.68, 0.34, 0.44),
+        place(supply.x, 0.17, supply.y, yaw_crate),
+        hex(0x4b5838),
+    );
+    buf.add(
+        &cuboid(0.70, 0.05, 0.46),
+        place(supply.x, 0.315, supply.y, yaw_crate),
+        hex(0x3a452b),
+    );
+    buf.add(
+        &cuboid(0.71, 0.045, 0.12),
+        place(supply.x, 0.18, supply.y, yaw_crate),
+        hex(0xd8c670),
+    );
+    // Second smaller steel 5.56 ammo box stacked atop with brass latches.
+    let ammo_top = supply - perp * 0.10;
+    buf.add(
+        &cuboid(0.36, 0.20, 0.24),
+        place(ammo_top.x, 0.44, ammo_top.y, yaw_crate - 0.32),
+        hex(0x3d482d),
+    );
+    // Olive tactical fuel/water jerrycan beside the stacked crates.
+    let can = supply + u * 0.44 - perp * 0.12;
+    buf.add(
+        &cuboid(0.20, 0.42, 0.34),
+        place(can.x, 0.21, can.y, yaw_crate + 0.45),
+        hex(0x505c38),
+    );
+    buf.add(
+        &cylinder(0.03, 0.035, 0.06, 6),
+        place(can.x, 0.45, can.y, yaw_crate),
+        hex(0x2d3228),
+    );
+
+    // PRC-77 field radio & whip antenna on a crate beside the flagpole.
+    let radio_at = site.flag() - perp * 0.48 - u * 0.15;
+    let radio_yaw = -site.ang - 0.24;
+    buf.add(
+        &cuboid(0.46, 0.32, 0.38),
+        place(radio_at.x, 0.16, radio_at.y, radio_yaw),
+        hex(0x5a4c36),
+    );
+    buf.add(
+        &cuboid(0.28, 0.26, 0.18),
+        place(radio_at.x, 0.45, radio_at.y, radio_yaw),
+        hex(0x3e4736),
+    );
+    buf.add(
+        &cuboid(0.11, 0.08, 0.02),
+        place(radio_at.x, 0.47, radio_at.y, radio_yaw) * Mat4::from_translation(Vec3::Z * 0.092),
+        hex(0x9ad06c),
+    );
+    buf.add(
+        &cylinder(0.008, 0.012, 1.35, 5),
+        place(radio_at.x, 1.24, radio_at.y, radio_yaw) * Mat4::from_translation(Vec3::X * 0.08),
+        hex(0x2a2d2b),
+    );
+
+    buf
+}
+
+/// Builds the occupation PLA urban checkpoint props around existing deterministic `SandbagRow` bunkers.
+fn build_checkpoint_mesh(cp: &Checkpoint) -> MeshBuf {
+    let mut buf = MeshBuf::default();
+    let lump = sphere(0.28, 8, 5);
+    let mut seed = crate::worldplay::id_hash(&format!("cp{:.0},{:.0}", cp.p.x, cp.p.y));
+    let mut rnd = || {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 8) as f32 / (1u32 << 24) as f32
+    };
+    const TONES: [u32; 4] = [0x8a7a58, 0x7a6c4c, 0x9a8a68, 0x6c5e42];
+    for row in &cp.rows {
+        for (p, yaw) in row.bags() {
+            let tone = TONES[(rnd() * TONES.len() as f32) as usize % TONES.len()];
+            let jitter = (rnd() - 0.5) * 0.2;
+            buf.add(
+                &lump,
+                trs(p, [0.0, yaw + jitter, 0.0], [1.0, 0.42, 0.6]),
+                hex(tone),
+            );
+        }
+    }
+
+    let Some(r0) = cp.rows.first() else {
+        return buf;
+    };
+    let u = Vec2::from_angle(r0.ang);
+    let n = Vec2::new(-u.y, u.x);
+
+    // Concrete Jersey barriers with top hazard stripes flanking the main bunker noses.
+    for row in [cp.rows.first(), cp.rows.get(2)].into_iter().flatten() {
+        let j = row.c + u * 2.15;
+        let jy = -row.ang;
+        buf.add(
+            &cuboid(1.15, 0.24, 0.52),
+            place(j.x, 0.12, j.y, jy),
+            hex(0x7c807d),
+        );
+        buf.add(
+            &cuboid(1.12, 0.52, 0.26),
+            place(j.x, 0.50, j.y, jy),
+            hex(0x8e918e),
+        );
+        for k in 0..4 {
+            let c_pos = j + u * ((k as f32 - 1.5) * 0.27);
+            let stripe = if k % 2 == 0 { 0xd9a828 } else { 0x222220 };
+            buf.add(
+                &cuboid(0.24, 0.11, 0.275),
+                place(c_pos.x, 0.72, c_pos.y, jy),
+                hex(stripe),
+            );
+        }
+        // Reflective Taiwanese orange-and-white safety cone beside the opposite wing nose.
+        let cone = row.c - u * 1.95
+            + n * if row.c.dot(n) < cp.p.dot(n) {
+                0.42
+            } else {
+                -0.42
+            };
+        buf.add(
+            &cuboid(0.34, 0.045, 0.34),
+            place(cone.x, 0.0225, cone.y, jy),
+            hex(0x282826),
+        );
+        buf.add(
+            &cylinder(0.04, 0.15, 0.52, 6),
+            place(cone.x, 0.30, cone.y, jy),
+            hex(0xe85a1c),
+        );
+        buf.add(
+            &cylinder(0.075, 0.105, 0.14, 6),
+            place(cone.x, 0.34, cone.y, jy),
+            hex(0xf0f0ec),
+        );
+    }
+
+    // Steel lift-gate barrier arm raised open at ~62° above the roadway so passage remains clear.
+    let gate_base = r0.c + u * 1.75 + n * 0.42;
+    let gy = -r0.ang;
+    buf.add(
+        &cuboid(0.46, 0.08, 0.46),
+        place(gate_base.x, 0.04, gate_base.y, gy),
+        hex(0x3a3d3c),
+    );
+    buf.add(
+        &cuboid(0.28, 1.02, 0.28),
+        place(gate_base.x, 0.55, gate_base.y, gy),
+        hex(0xd4a428),
+    );
+    buf.add(
+        &cuboid(0.30, 0.22, 0.30),
+        place(gate_base.x, 0.94, gate_base.y, gy),
+        hex(0xc82824),
+    );
+    let pivot = place(gate_base.x, 0.92, gate_base.y, gy) * Mat4::from_rotation_x(-1.08);
+    for seg in 0..8 {
+        let len = 0.36;
+        let offset = 0.20 + seg as f32 * len;
+        let col = if seg % 2 == 0 { 0xc82824 } else { 0xebe9e0 };
+        buf.add(
+            &cuboid(0.055, 0.085, len),
+            pivot * Mat4::from_translation(Vec3::Z * offset),
+            hex(col),
+        );
+    }
+    // Red-and-white stop placard mounted on the pedestal side.
+    buf.add(
+        &cuboid(0.04, 0.42, 0.42),
+        place(gate_base.x, 1.28, gate_base.y, gy),
+        hex(0xc82824),
+    );
+    buf.add(
+        &cuboid(0.05, 0.10, 0.28),
+        place(gate_base.x, 1.28, gate_base.y, gy),
+        hex(0xf2efe6),
+    );
+
+    // Compact sentry sun/rain canopy tucked inside the kerb behind the far sandbag line (rows[2]).
+    if let Some(far_row) = cp.rows.get(2) {
+        let booth = far_row.c + u * 0.35 + n * 0.62;
+        let by = -far_row.ang;
+        buf.add(
+            &cuboid(1.06, 0.06, 0.78),
+            place(booth.x, 0.03, booth.y, by),
+            hex(0x4b4e4a),
+        );
+        for (px, pz) in [(-0.46, -0.32), (0.46, -0.32), (-0.46, 0.32), (0.46, 0.32)] {
+            buf.add(
+                &cuboid(0.065, 2.08, 0.065),
+                place(booth.x, 1.07, booth.y, by) * Mat4::from_translation(Vec3::new(px, 0.0, pz)),
+                hex(0x3a4d3c),
+            );
+        }
+        buf.add(
+            &cuboid(1.22, 0.12, 0.96),
+            place(booth.x, 2.15, booth.y, by),
+            hex(0x364738),
+        );
+        buf.add(
+            &cuboid(1.24, 0.07, 0.98),
+            place(booth.x, 2.09, booth.y, by),
+            hex(0xb82824),
+        );
+    }
+
+    // Steel Czech hedgehog anti-vehicle crosses tucked neatly at the wing wall shoulders.
+    let beam = cuboid(0.075, 0.88, 0.075);
+    for wing_idx in [1_usize, 3] {
+        let Some(wing) = cp.rows.get(wing_idx) else {
+            continue;
+        };
+        let hp = wing.c - u * 0.65;
+        let hy = -wing.ang;
+        for (rx, rz) in [(0.72_f32, 0.0_f32), (-0.36, 0.64), (-0.36, -0.64)] {
+            buf.add(
+                &beam,
+                trs([hp.x, 0.36, hp.y], [rx, hy, rz], [1.0; 3]),
+                hex(0x3b3d3a),
+            );
+        }
+    }
+
+    buf
 }
 
 fn roc_rig(k: usize) -> RigOpts {
@@ -394,27 +804,20 @@ fn spawn_positions(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
 ) {
-    use crate::geom::{MeshBuf, cuboid, hex, place, sphere, trs};
     let w = crate::map::world();
     // vertex-coloured, one merged mesh per position (one draw call)
     let sand = materials.add(StandardMaterial {
-        perceptual_roughness: 1.0,
+        perceptual_roughness: 0.90,
         ..default()
     });
-    let bag = cuboid(BAG[0], BAG[1], BAG[2]);
     for (i, site) in w.remnants.iter().enumerate().take(ROSTER.len()) {
         let root = commands
             .spawn((RemnantSiteRoot(i), Transform::default(), Visibility::Hidden))
             .id();
-        let mut bags = MeshBuf::default();
-        for wall in site.walls() {
-            for (p, yaw) in wall.bags() {
-                bags.add(&bag, place(p[0], p[1], p[2], yaw), hex(0x8a7a58));
-            }
-        }
+        let site_mesh = build_remnant_site_mesh(site, i);
         let b = commands
             .spawn((
-                Mesh3d(meshes.add(bags.into_mesh())),
+                Mesh3d(meshes.add(site_mesh.into_mesh())),
                 MeshMaterial3d(sand.clone()),
                 Transform::default(),
             ))
@@ -447,26 +850,8 @@ fn spawn_positions(
             ));
         }
     }
-    // decay.ts checkpoint sandbags: squashed bags in three earth tones
-    let lump = sphere(0.28, 8, 5);
     for cp in &w.checkpoints {
-        let mut buf = MeshBuf::default();
-        let mut seed = crate::worldplay::id_hash(&format!("cp{:.0},{:.0}", cp.p.x, cp.p.y));
-        let mut rnd = || {
-            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            (seed >> 8) as f32 / (1u32 << 24) as f32
-        };
-        for row in &cp.rows {
-            for (p, yaw) in row.bags() {
-                let tone = [0x8a7a58, 0x7a6c4c, 0x9a8a68][(rnd() * 3.0) as usize % 3];
-                let jitter = (rnd() - 0.5) * 0.2;
-                buf.add(
-                    &lump,
-                    trs(p, [0.0, yaw + jitter, 0.0], [1.0, 0.42, 0.6]),
-                    hex(tone),
-                );
-            }
-        }
+        let buf = build_checkpoint_mesh(cp);
         commands.spawn((
             Mesh3d(meshes.add(buf.into_mesh())),
             MeshMaterial3d(sand.clone()),
@@ -1052,5 +1437,55 @@ mod tests {
         assert_eq!(at(24, 16), [0xff, 0xff, 0xff], "sun centre");
         assert_eq!(at(2, 2), [0x00, 0x00, 0x95], "canton");
         assert_eq!(at(80, 50), [0xfe, 0x00, 0x00], "field");
+    }
+
+    #[test]
+    fn fortified_site_checkpoint_and_flagpole_meshes_are_valid_and_bounded() {
+        let check_mesh = |m: &MeshBuf, label: &str| {
+            assert!(!m.is_empty(), "{label} should not be empty");
+            assert!(
+                m.pos.iter().all(|p| p.iter().all(|v| v.is_finite())),
+                "{label} has non-finite positions"
+            );
+            assert!(
+                m.idx.iter().all(|&i| (i as usize) < m.pos.len()),
+                "{label} has out-of-range vertex index"
+            );
+        };
+        let w = crate::map::world();
+        for (i, site) in w.remnants.iter().enumerate().take(ROSTER.len()) {
+            let m = build_remnant_site_mesh(site, i);
+            check_mesh(&m, "remnant_site");
+            let (lo, hi) = m.aabb();
+            assert!(
+                lo.y >= -0.05 && hi.y <= 2.2,
+                "remnant y bounds {lo:?}..{hi:?}"
+            );
+        }
+        for cp in &w.checkpoints {
+            let m = build_checkpoint_mesh(cp);
+            check_mesh(&m, "checkpoint");
+            let (lo, hi) = m.aabb();
+            assert!(
+                lo.y >= -0.15 && hi.y <= 4.2,
+                "checkpoint y bounds {lo:?}..{hi:?}"
+            );
+        }
+        let pole = build_flagpole_mesh();
+        check_mesh(&pole, "flagpole");
+        let (plo, phi) = pole.aabb();
+        assert!(plo.y >= -0.05 && phi.y > 3.2 && phi.y < 3.5);
+        let cloth = build_flag_cloth_mesh();
+        check_mesh(&cloth, "flag_cloth");
+        assert_eq!(
+            cloth.uv[0],
+            [0.0, 0.0],
+            "top-left hoist samples blue canton"
+        );
+        assert_eq!(
+            cloth.uv[cloth.uv.len() - 1],
+            [1.0, 1.0],
+            "bottom-right fly samples red field"
+        );
     }
 }

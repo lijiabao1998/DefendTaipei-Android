@@ -538,24 +538,43 @@ impl Plugin for DoorPlugin {
 
 fn barricade_mesh() -> MeshBuf {
     let mut mesh = MeshBuf::default();
-    for i in 0..3 {
-        let local = Mat4::from_translation(Vec3::new(0.0, 0.6 + i as f32 * 0.6, 0.0))
-            * Mat4::from_rotation_z((i as f32 - 1.0) * 0.15);
+    // Salvaged galvanized sheet-iron reinforcement plate across the center gap
+    mesh.add(
+        &geom::cuboid(0.78, 0.56, 0.042),
+        Mat4::from_translation(Vec3::new(0.0, 0.66, 0.0)),
+        hex(0x6f7578),
+    );
+    // Diagonal timber bracing strut
+    mesh.add(
+        &geom::cuboid(1.36, 0.14, 0.062),
+        Mat4::from_translation(Vec3::new(0.0, 1.12, 0.0)) * Mat4::from_rotation_z(0.78),
+        hex(0x876138),
+    );
+    // 4 staggered weathered timber planks inside the DOOR_W / 2 + 0.2 width budget
+    for (y, tilt, tone) in [
+        (0.42_f32, -0.10_f32, 0x986e3f_u32),
+        (0.88, 0.09, 0x7e5a33),
+        (1.34, -0.07, 0xa87e4e),
+        (1.78, 0.11, 0x6b4b2b),
+    ] {
         mesh.add(
-            &geom::cuboid(DOOR_W + 0.3, 0.25, 0.08),
-            local,
-            hex(0x9a7040),
+            &geom::cuboid(DOOR_W + 0.18, 0.21, 0.075),
+            Mat4::from_translation(Vec3::new(0.0, y, 0.0)) * Mat4::from_rotation_z(tilt),
+            hex(tone),
         );
-        for x in [-0.65, 0.65] {
+    }
+    // Two vertical iron clamping strap battens & 6 through-bolt heads (14 cuboids = 336 <= 360 verts)
+    for x in [-0.56_f32, 0.56] {
+        mesh.add(
+            &geom::cuboid(0.065, 1.56, 0.115),
+            Mat4::from_translation(Vec3::new(x, 1.10, 0.0)),
+            hex(0x3a3733),
+        );
+        for y in [0.42_f32, 1.12, 1.78] {
             mesh.add(
-                &geom::cuboid(0.035, 0.035, 0.011),
-                local * Mat4::from_translation(Vec3::new(x, 0.0, 0.045)),
-                hex(0x403a33),
-            );
-            mesh.add(
-                &geom::cuboid(0.035, 0.035, 0.011),
-                local * Mat4::from_translation(Vec3::new(x, 0.0, -0.045)),
-                hex(0x403a33),
+                &geom::cuboid(0.048, 0.048, 0.13),
+                Mat4::from_translation(Vec3::new(x, y, 0.0)),
+                hex(0x2a2724),
             );
         }
     }

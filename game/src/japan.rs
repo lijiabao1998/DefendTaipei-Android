@@ -30,7 +30,9 @@ use crate::dialogue::{
     TalkTo,
 };
 use crate::game_flow::{Campaign, GameFlow};
-use crate::geom::{MeshBuf, cuboid, hex, place, plane, shape, sphere_ex};
+use crate::geom::{
+    MeshBuf, capsule, cuboid, cylinder, hex, place, plane, shape, sphere, sphere_ex, trs,
+};
 use crate::human::anim::AnimState;
 use crate::human::rig::RigOpts;
 use crate::human::{Driver, Humanoid, RigAnim};
@@ -326,77 +328,450 @@ fn boxm(m: &mut MeshBuf, col: u32, w: f32, h: f32, d: f32, x: f32, y: f32, z: f3
     m.add(&cuboid(w, h, d), place(x, y, z, 0.0), hex(col));
 }
 
+fn add_strut(m: &mut MeshBuf, a: Vec3, b: Vec3, r: f32, col: u32) {
+    let delta = b - a;
+    let len = delta.length();
+    if len < 1e-4 {
+        return;
+    }
+    let rot = Quat::from_rotation_arc(Vec3::Y, delta / len);
+    m.add(
+        &cylinder(r, r, len, 5),
+        Mat4::from_translation((a + b) * 0.5) * Mat4::from_quat(rot),
+        hex(col),
+    );
+}
+
 /// Roundel decal positions per aircraft (x, y, z, rx, ry, size).
 type Decal = (f32, f32, f32, f32, f32, f32);
 
-/// F-2 (blue sea camouflage), nose along +Z, ~15 m.
+fn f2_decals() -> Vec<Decal> {
+    let fl = -std::f32::consts::FRAC_PI_2;
+    vec![
+        (-2.9, 0.14, -2.15, fl, 0.0, 1.4),
+        (2.9, 0.14, -2.15, fl, 0.0, 1.4),
+    ]
+}
+
+fn c2_decals() -> Vec<Decal> {
+    let fl = -std::f32::consts::FRAC_PI_2;
+    vec![
+        (-13.6, 2.58, -0.84, fl, 0.0, 2.6),
+        (13.6, 2.58, -0.84, fl, 0.0, 2.6),
+    ]
+}
+
+fn ah64_decals() -> Vec<Decal> {
+    vec![
+        (-0.33, 0.34, -5.8, 0.0, -std::f32::consts::FRAC_PI_2, 0.82),
+        (0.33, 0.34, -5.8, 0.0, std::f32::consts::FRAC_PI_2, 0.82),
+    ]
+}
+
+/// JASDF Mitsubishi F-2A (ocean-blue sea camo), nose along +Z, ~15.5 m.
 fn f2_mesh() -> (MeshBuf, Vec<Decal>) {
-    let (m, dk) = (0x3f5f86, 0x2a3e5a);
+    let (m, dk, belly, radome) = (0x2e537b, 0x1e3856, 0x4b6a8b, 0x4c5866);
     let mut g = MeshBuf::default();
-    boxm(&mut g, m, 1.3, 1.2, 13.0, 0.0, 0.0, 0.0);
-    boxm(&mut g, dk, 0.8, 0.6, 2.2, 0.0, 0.6, 3.2);
+    let half_pi = std::f32::consts::FRAC_PI_2;
+
+    // Cylindrical sculpted fuselage along Z + conical radome nose + F110 exhaust nozzle
+    g.add(
+        &cylinder(0.64, 0.68, 10.6, 10),
+        trs([0.0, 0.0, -0.3], [half_pi, 0.0, 0.0], [1.0; 3]),
+        hex(m),
+    );
+    g.add(
+        &cylinder(0.03, 0.63, 2.8, 10),
+        trs([0.0, -0.04, 6.4], [half_pi, 0.0, 0.0], [1.0; 3]),
+        hex(radome),
+    );
+    g.add(
+        &cylinder(0.54, 0.46, 0.9, 10),
+        trs([0.0, 0.0, -6.05], [half_pi, 0.0, 0.0], [1.0; 3]),
+        hex(0x2a2d32),
+    );
+    g.add(
+        &cylinder(0.32, 0.32, 0.25, 8),
+        trs([0.0, 0.0, -6.45], [half_pi, 0.0, 0.0], [1.0; 3]),
+        hex(0xff8a2b),
+    );
+    // Ventral chin air intake scoop and dorsal spine fairing
+    boxm(&mut g, m, 1.05, 0.56, 3.8, 0.0, -0.58, 2.2);
+    boxm(&mut g, 0x141a22, 0.88, 0.42, 0.16, 0.0, -0.58, 4.12);
+    boxm(&mut g, dk, 0.62, 0.34, 5.2, 0.0, 0.62, -1.2);
+    // Tinted bubble canopy + glare shield frame
+    g.add(
+        &capsule(0.42, 1.55, 4, 8),
+        trs([0.0, 0.66, 2.65], [half_pi, 0.0, 0.0], [0.95, 1.0, 0.76]),
+        hex(0x1b2936),
+    );
+    boxm(&mut g, 0x6e5f3c, 0.32, 0.08, 0.95, 0.0, 0.96, 2.55);
+
+    // Swept cropped-delta wings (double-sided top & bottom faces + solid root strakes)
     let wing = shape(&[
-        Vec2::new(-5.2, -3.6),
-        Vec2::new(0.0, 2.4),
-        Vec2::new(5.2, -3.6),
+        Vec2::new(0.0, -2.8),
+        Vec2::new(5.2, 3.6),
+        Vec2::new(-5.2, 3.6),
     ]);
-    // three.js ShapeGeometry lies in XY; rotateX(−π/2) puts it in XZ (y → −z).
-    // The triangle is symmetric in x, so a copy turned about Y first is its back face.
-    for back in [0.0, std::f32::consts::PI] {
+    for (y_off, back) in [(0.08, 0.0), (-0.04, std::f32::consts::PI)] {
         g.add(
             &wing,
-            Mat4::from_translation(Vec3::new(0.0, 0.1, 0.0))
-                * Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2)
+            Mat4::from_translation(Vec3::new(0.0, y_off, 0.0))
+                * Mat4::from_rotation_x(-half_pi)
                 * Mat4::from_rotation_y(back),
             hex(m),
         );
     }
-    boxm(&mut g, m, 0.15, 2.4, 2.2, 0.0, 1.4, -5.2);
-    boxm(&mut g, dk, 1.0, 1.0, 0.4, 0.0, 0.0, -6.6);
-    let fl = -std::f32::consts::FRAC_PI_2;
-    (
-        g,
-        vec![
-            (-3.0, 0.16, -1.8, fl, 0.0, 1.4),
-            (3.0, 0.16, -1.8, fl, 0.0, 1.4),
-        ],
-    )
+    boxm(&mut g, dk, 3.4, 0.16, 3.6, 0.0, 0.02, -1.5);
+    // Camouflage saddle markings across wings
+    for sx in [-2.6_f32, 2.6] {
+        boxm(&mut g, dk, 1.75, 0.11, 2.1, sx, 0.05, -2.35);
+    }
+    // Wingtip AAM-3 air-to-air missiles + rails
+    for sx in [-5.28_f32, 5.28] {
+        boxm(&mut g, dk, 0.10, 0.10, 2.35, sx, 0.03, -3.55);
+        g.add(
+            &cylinder(0.075, 0.075, 2.75, 6),
+            trs([sx, -0.02, -3.35], [half_pi, 0.0, 0.0], [1.0; 3]),
+            hex(0xd8dce0),
+        );
+        boxm(&mut g, 0x2a2d32, 0.12, 0.12, 0.25, sx, -0.02, -1.92);
+    }
+    // Twin underwing external drop tanks + pylons
+    for sx in [-1.85_f32, 1.85] {
+        boxm(&mut g, dk, 0.12, 0.34, 1.45, sx, -0.18, -1.55);
+        g.add(
+            &capsule(0.24, 2.45, 4, 8),
+            trs([sx, -0.44, -1.45], [half_pi, 0.0, 0.0], [1.0; 3]),
+            hex(belly),
+        );
+    }
+    // Horizontal tailplanes & tall vertical fin with maritime trim stripe
+    for sx in [-1.65_f32, 1.65] {
+        boxm(&mut g, m, 2.15, 0.10, 1.55, sx, 0.0, -5.45);
+    }
+    boxm(&mut g, m, 0.14, 2.35, 2.15, 0.0, 1.42, -5.25);
+    boxm(&mut g, dk, 0.16, 0.34, 1.65, 0.0, 2.38, -5.55);
+
+    (g, f2_decals())
 }
 
-/// C-2 transport (grey), high wing, T-tail, ~44 m.
+/// JASDF Kawasaki C-2 tactical transport (grey-blue camo), nose along +Z, ~44 m.
 fn c2_mesh() -> (MeshBuf, Vec<Decal>) {
-    let (m, dk) = (0x8a9096, 0x5e646a);
+    let (m, dk, belly) = (0x8d969f, 0x67707b, 0xa8b0b8);
     let mut g = MeshBuf::default();
-    boxm(&mut g, m, 4.4, 4.4, 38.0, 0.0, 0.0, 0.0);
-    boxm(&mut g, m, 44.0, 0.5, 5.4, 0.0, 2.2, 1.5);
-    boxm(&mut g, dk, 1.6, 1.8, 4.2, -7.0, 1.2, 2.2);
-    boxm(&mut g, dk, 1.6, 1.8, 4.2, 7.0, 1.2, 2.2);
-    boxm(&mut g, m, 0.4, 7.0, 5.0, 0.0, 5.0, -17.0);
-    boxm(&mut g, m, 15.0, 0.4, 3.6, 0.0, 8.4, -18.0);
-    let fl = -std::f32::consts::FRAC_PI_2;
-    (
-        g,
-        vec![
-            (-14.0, 2.5, 1.5, fl, 0.0, 2.6),
-            (14.0, 2.5, 1.5, fl, 0.0, 2.6),
-        ],
-    )
+    let half_pi = std::f32::consts::FRAC_PI_2;
+
+    // Rounded pressurized cargo fuselage, tapered cockpit nose, and upswept cargo ramp tailcone
+    g.add(
+        &cylinder(2.22, 2.22, 23.5, 12),
+        trs([0.0, 0.0, 0.2], [half_pi, 0.0, 0.0], [1.0; 3]),
+        hex(m),
+    );
+    g.add(
+        &cylinder(0.88, 2.22, 7.6, 12),
+        trs([0.0, -0.15, 15.6], [half_pi, 0.0, 0.0], [1.0; 3]),
+        hex(m),
+    );
+    g.add(&sphere(0.88, 10, 6), place(0.0, -0.15, 19.35, 0.0), hex(dk));
+    // Cockpit wraparound glazing band
+    boxm(&mut g, 0x1b2630, 2.15, 0.72, 1.45, 0.0, 0.92, 16.0);
+    // Upswept rear cargo ramp & tailcone
+    g.add(
+        &cylinder(2.22, 0.72, 8.8, 12),
+        trs([0.0, 0.65, -15.4], [half_pi - 0.14, 0.0, 0.0], [1.0; 3]),
+        hex(m),
+    );
+    // Main landing gear cheek sponsons along lower fuselage belly
+    for sx in [-2.35_f32, 2.35] {
+        boxm(&mut g, belly, 0.95, 1.35, 7.6, sx, -1.15, -1.2);
+    }
+
+    // High-mounted swept left and right wings (44 m wingspan) with flap fairings and winglets
+    boxm(&mut g, dk, 5.2, 0.72, 5.8, 0.0, 2.22, 0.8);
+    for side in [-1.0_f32, 1.0] {
+        let wing_rot = -side * 0.22;
+        g.add(
+            &cuboid(20.6, 0.52, 4.9),
+            trs([side * 11.8, 2.26, -0.45], [0.0, wing_rot, 0.0], [1.0; 3]),
+            hex(m),
+        );
+        // Dark anti-ice leading-edge boot
+        g.add(
+            &cuboid(20.4, 0.28, 0.42),
+            trs([side * 11.8, 2.26, 2.02], [0.0, wing_rot, 0.0], [1.0; 3]),
+            hex(dk),
+        );
+        // Winglet tip
+        g.add(
+            &cuboid(0.28, 1.65, 2.1),
+            trs(
+                [side * 21.85, 3.05, -2.85],
+                [0.0, wing_rot, side * 0.25],
+                [1.0; 3],
+            ),
+            hex(dk),
+        );
+        // Underslung CF6 high-bypass turbofan nacelle + forward intake + pylon strut
+        let ex = side * 7.2;
+        g.add(
+            &cuboid(0.75, 1.25, 3.2),
+            trs([ex, 1.45, 2.1], [0.0, 0.0, 0.0], [1.0; 3]),
+            hex(dk),
+        );
+        g.add(
+            &cylinder(0.92, 0.86, 4.4, 10),
+            trs([ex, 0.65, 2.55], [half_pi, 0.0, 0.0], [1.0; 3]),
+            hex(belly),
+        );
+        g.add(
+            &cylinder(0.76, 0.76, 0.18, 10),
+            trs([ex, 0.65, 4.74], [half_pi, 0.0, 0.0], [1.0; 3]),
+            hex(0x1b1f25),
+        );
+        g.add(
+            &cylinder(0.76, 0.46, 1.1, 10),
+            trs([ex, 0.65, -0.15], [half_pi, 0.0, 0.0], [1.0; 3]),
+            hex(0x4a5058),
+        );
+    }
+
+    // Swept tall vertical stabilizer + dorsal fillet + high T-tail
+    boxm(&mut g, m, 0.46, 6.8, 4.8, 0.0, 5.2, -16.8);
+    boxm(&mut g, dk, 0.50, 1.35, 3.2, 0.0, 2.5, -13.6);
+    boxm(&mut g, m, 14.8, 0.42, 3.4, 0.0, 8.6, -18.2);
+    boxm(&mut g, dk, 14.4, 0.24, 0.42, 0.0, 8.6, -16.4);
+
+    (g, c2_decals())
 }
 
-/// AH-64DJ (olive drab), ~17 m; the rotor is a separate spinning part.
+/// JGSDF AH-64DJ Apache Longbow (olive drab), nose along +Z, ~17 m; main rotor spins separately.
 fn ah64_mesh() -> (MeshBuf, Vec<Decal>) {
-    let (m, dk) = (0x4a5236, 0x2a2e22);
+    let (m, dk, glass) = (0x464f34, 0x262a20, 0x1d262c);
     let mut g = MeshBuf::default();
-    boxm(&mut g, m, 1.4, 2.0, 6.5, 0.0, 0.0, 1.2);
-    boxm(&mut g, dk, 1.0, 0.9, 1.8, 0.0, 0.8, 3.2);
-    boxm(&mut g, m, 0.5, 0.6, 7.5, 0.0, 0.3, -5.5);
-    boxm(&mut g, m, 0.15, 2.0, 1.4, 0.0, 1.0, -9.0);
-    boxm(&mut g, m, 4.4, 0.25, 1.0, 0.0, -0.1, 0.6);
-    boxm(&mut g, dk, 0.35, 0.35, 1.5, 0.0, -1.1, 3.8);
-    (
-        g,
-        vec![(0.3, 0.3, -6.0, 0.0, std::f32::consts::FRAC_PI_2, 0.9)],
-    )
+    let half_pi = std::f32::consts::FRAC_PI_2;
+
+    // Main forward fuselage + EFAB cheek avionics sponsons + twin elevated T700 turbine pods
+    boxm(&mut g, m, 1.38, 1.36, 6.2, 0.0, -0.05, 1.25);
+    for sx in [-0.94_f32, 0.94] {
+        boxm(&mut g, m, 0.56, 0.74, 3.8, sx, -0.34, 2.2);
+        g.add(
+            &cylinder(0.36, 0.34, 3.6, 8),
+            trs([sx * 0.98, 0.68, 0.35], [half_pi, 0.0, 0.0], [1.0; 3]),
+            hex(m),
+        );
+        g.add(
+            &cylinder(0.28, 0.28, 0.16, 8),
+            trs([sx * 0.98, 0.68, 2.18], [half_pi, 0.0, 0.0], [1.0; 3]),
+            hex(0x161a1d),
+        );
+        boxm(&mut g, dk, 0.44, 0.42, 0.72, sx * 0.98, 0.74, -1.65);
+    }
+    // Stepped tandem canopy & nose TADS/PNVS sensor turret
+    boxm(&mut g, glass, 0.96, 0.76, 1.65, 0.0, 0.88, 3.25);
+    boxm(&mut g, glass, 1.04, 0.88, 1.95, 0.0, 1.08, 1.65);
+    boxm(&mut g, m, 1.08, 0.14, 3.7, 0.0, 1.48, 2.35);
+    g.add(
+        &cylinder(0.34, 0.38, 0.62, 8),
+        trs([0.0, -0.04, 4.92], [half_pi, 0.0, 0.0], [1.0; 3]),
+        hex(dk),
+    );
+    boxm(&mut g, 0x151a1f, 0.34, 0.24, 0.14, 0.0, 0.04, 5.24);
+    boxm(&mut g, dk, 0.28, 0.28, 0.45, 0.0, 0.42, 4.78);
+
+    // M230 30 mm chin cannon turret + barrel
+    boxm(&mut g, dk, 0.48, 0.36, 0.75, 0.0, -0.96, 3.35);
+    g.add(
+        &cylinder(0.055, 0.07, 1.55, 6),
+        trs([0.0, -1.04, 4.28], [half_pi, 0.0, 0.0], [1.0; 3]),
+        hex(0x202220),
+    );
+
+    // Stub wings with twin Hellfire 4-missile racks & outer 19-tube Hydra rocket pods
+    boxm(&mut g, m, 4.65, 0.24, 1.08, 0.0, -0.14, 0.62);
+    for sx in [-1.52_f32, 1.52] {
+        boxm(&mut g, dk, 0.22, 0.32, 0.95, sx, -0.32, 0.62);
+        for (ox, oy) in [
+            (-0.08_f32, -0.07_f32),
+            (0.08, -0.07),
+            (-0.08, 0.07),
+            (0.08, 0.07),
+        ] {
+            g.add(
+                &cylinder(0.06, 0.06, 1.38, 6),
+                trs([sx + ox, -0.52 + oy, 0.72], [half_pi, 0.0, 0.0], [1.0; 3]),
+                hex(0x2e3226),
+            );
+        }
+    }
+    for sx in [-2.18_f32, 2.18] {
+        g.add(
+            &cylinder(0.21, 0.21, 1.62, 8),
+            trs([sx, -0.38, 0.68], [half_pi, 0.0, 0.0], [1.0; 3]),
+            hex(0x363d28),
+        );
+        g.add(
+            &cylinder(0.18, 0.18, 0.08, 8),
+            trs([sx, -0.38, 1.50], [half_pi, 0.0, 0.0], [1.0; 3]),
+            hex(0x1b1d19),
+        );
+    }
+
+    // Fixed landing gear + Longbow AN/APG-78 mast radar dome above the main rotor hub
+    for sx in [-1.05_f32, 1.05] {
+        boxm(&mut g, dk, 0.12, 0.95, 0.16, sx, -0.82, 2.25);
+        g.add(
+            &cylinder(0.32, 0.32, 0.18, 8),
+            trs([sx, -1.24, 2.25], [0.0, 0.0, half_pi], [1.0; 3]),
+            hex(0x1b1c1c),
+        );
+    }
+    boxm(&mut g, dk, 0.22, 0.72, 0.22, 0.0, 1.65, 0.20);
+    g.add(
+        &cylinder(0.44, 0.44, 0.32, 10),
+        place(0.0, 2.16, 0.20, 0.0),
+        hex(0x3a402c),
+    );
+    g.add(
+        &sphere_ex(0.44, 10, 4, 0.0, std::f32::consts::TAU, 0.0, half_pi),
+        trs([0.0, 2.30, 0.20], [0.0, 0.0, 0.0], [1.0, 0.38, 1.0]),
+        hex(dk),
+    );
+
+    // Tapered tailboom, swept fin, low horizontal stabilator, and 4-blade X-scissor tail rotor
+    boxm(&mut g, m, 0.56, 0.64, 7.4, 0.0, 0.28, -5.5);
+    boxm(&mut g, m, 0.18, 2.05, 1.45, 0.0, 1.05, -9.05);
+    boxm(&mut g, m, 2.65, 0.14, 0.75, 0.0, 0.22, -9.15);
+    g.add(
+        &cylinder(0.14, 0.14, 0.10, 6),
+        trs([0.0, -0.25, -8.8], [0.0, 0.0, half_pi], [1.0; 3]),
+        hex(0x1b1c1c),
+    );
+    for ang in [0.42_f32, 2.0, -1.15, -2.72] {
+        g.add(
+            &cuboid(0.04, 2.25, 0.20),
+            trs([-0.26, 1.68, -9.15], [ang, 0.0, 0.0], [1.0; 3]),
+            hex(dk),
+        );
+    }
+
+    (g, ah64_decals())
+}
+
+fn build_ah64_rotor_mesh() -> MeshBuf {
+    let mut rotor = MeshBuf::default();
+    rotor.add(
+        &cylinder(0.32, 0.36, 0.24, 8),
+        place(0.0, 0.0, 0.0, 0.0),
+        hex(0x2a2e22),
+    );
+    for ang in [0.0_f32, std::f32::consts::FRAC_PI_2] {
+        rotor.add(
+            &cuboid(14.6, 0.06, 0.44),
+            Mat4::from_rotation_y(ang),
+            hex(0x262a20),
+        );
+    }
+    for (x, z) in [(7.0_f32, 0.0_f32), (-7.0, 0.0), (0.0, 7.0), (0.0, -7.0)] {
+        let rot = if x == 0.0 {
+            std::f32::consts::FRAC_PI_2
+        } else {
+            0.0
+        };
+        rotor.add(
+            &cuboid(0.55, 0.075, 0.46),
+            place(x, 0.0, z, rot),
+            hex(0xdcc03a),
+        );
+    }
+    rotor
+}
+
+fn build_airdrop_crate_mesh() -> MeshBuf {
+    let mut crate_mesh = MeshBuf::default();
+    crate_mesh.add(
+        &cuboid(1.34, 0.14, 0.94),
+        place(0.0, -0.58, 0.0, 0.0),
+        hex(0x765a3c),
+    );
+    crate_mesh.add(
+        &cuboid(1.22, 1.12, 0.82),
+        place(0.0, 0.05, 0.0, 0.0),
+        hex(0x505d3a),
+    );
+    crate_mesh.add(
+        &cuboid(1.26, 0.12, 0.86),
+        place(0.0, 0.56, 0.0, 0.0),
+        hex(0x364028),
+    );
+    // Cargo ratchet straps & white/red humanitarian aid stencil stripe
+    for x in [-0.36_f32, 0.36] {
+        crate_mesh.add(
+            &cuboid(0.065, 1.18, 0.85),
+            place(x, 0.05, 0.0, 0.0),
+            hex(0x9e8856),
+        );
+    }
+    crate_mesh.add(
+        &cuboid(1.24, 0.14, 0.18),
+        place(0.0, 0.15, 0.0, 0.0),
+        hex(0xf0ece0),
+    );
+    crate_mesh.add(
+        &cuboid(0.18, 0.16, 0.84),
+        place(0.0, 0.15, 0.0, 0.0),
+        hex(0xc82824),
+    );
+    // Collapsed parachute bundle folded beside the pallet top
+    crate_mesh.add(
+        &capsule(0.18, 0.42, 3, 6),
+        place(0.28, 0.72, 0.12, 0.4),
+        hex(0xd4ccb4),
+    );
+    crate_mesh
+}
+
+fn build_chute_mesh() -> MeshBuf {
+    let mut chute = MeshBuf::default();
+    chute.add(
+        &sphere_ex(
+            2.6,
+            12,
+            6,
+            0.0,
+            std::f32::consts::TAU,
+            0.0,
+            std::f32::consts::FRAC_PI_2,
+        ),
+        place(0.0, 5.0, 0.0, 0.0),
+        hex(0xd6cfb8),
+    );
+    chute.add(
+        &sphere_ex(
+            0.65,
+            8,
+            3,
+            0.0,
+            std::f32::consts::TAU,
+            0.0,
+            std::f32::consts::FRAC_PI_2 * 0.4,
+        ),
+        place(0.0, 5.12, 0.0, 0.0),
+        hex(0xd8601c),
+    );
+    // 8 taut suspension shroud lines connecting canopy skirt to pallet crate corners
+    for k in 0..8 {
+        let a = k as f32 * std::f32::consts::TAU / 8.0;
+        let rim = Vec3::new(a.cos() * 2.52, 5.0, a.sin() * 2.52);
+        let corner = Vec3::new(a.cos().signum() * 0.56, 1.14, a.sin().signum() * 0.42);
+        add_strut(&mut chute, rim, corner, 0.014, 0x3b3d3a);
+    }
+    chute.add(
+        &build_airdrop_crate_mesh(),
+        place(0.0, 0.65, 0.0, 0.0),
+        [1.0; 4],
+    );
+    chute
 }
 
 fn setup_art(
@@ -410,29 +785,12 @@ fn setup_art(
         metallic: 0.2,
         ..default()
     });
-    let mut rotor = MeshBuf::default();
-    boxm(&mut rotor, 0x2a2e22, 14.6, 0.06, 0.5, 0.0, 0.0, 0.0);
-    boxm(&mut rotor, 0x2a2e22, 0.5, 0.06, 14.6, 0.0, 0.0, 0.0);
-    let mut chute = MeshBuf::default();
-    chute.add(
-        &sphere_ex(
-            2.6,
-            12,
-            6,
-            0.0,
-            std::f32::consts::TAU,
-            0.0,
-            std::f32::consts::FRAC_PI_2,
-        ),
-        place(0.0, 5.0, 0.0, 0.0),
-        hex(0xd8d2c0),
-    );
-    boxm(&mut chute, 0x55603a, 1.3, 1.1, 1.3, 0.0, 0.55, 0.0);
+    let rotor = build_ah64_rotor_mesh();
+    let chute = build_chute_mesh();
     let (f2, _) = f2_mesh();
     let (c2, _) = c2_mesh();
     let (ah, _) = ah64_mesh();
-    let mut crate_mesh = MeshBuf::default();
-    boxm(&mut crate_mesh, 0x55603a, 1.2, 1.3, 0.8, 0.0, 0.0, 0.0);
+    let crate_mesh = build_airdrop_crate_mesh();
     commands.insert_resource(JapanArt {
         f2: meshes.add(f2.into_mesh()),
         c2: meshes.add(c2.into_mesh()),
@@ -920,9 +1278,9 @@ fn spawn_craft(
     land: Option<Vec2>,
 ) {
     let (mesh, decals) = match kind {
-        CraftKind::Strike | CraftKind::Wingman => (art.f2.clone(), f2_mesh().1),
-        CraftKind::Drop => (art.c2.clone(), c2_mesh().1),
-        CraftKind::Heli => (art.ah64.clone(), ah64_mesh().1),
+        CraftKind::Strike | CraftKind::Wingman => (art.f2.clone(), f2_decals()),
+        CraftKind::Drop => (art.c2.clone(), c2_decals()),
+        CraftKind::Heli => (art.ah64.clone(), ah64_decals()),
     };
     let facing = Transform::from_translation(a).looking_at(Vec3::new(b.x, a.y, b.z), Vec3::Y);
     // the models' nose is +Z; looking_at points −Z at the target
@@ -1412,5 +1770,40 @@ mod tests {
         assert!(!s.is_valid());
         s.cd[1] = 299.0;
         assert!(s.is_valid() && !s.ready(JpKind::Strike));
+    }
+
+    #[test]
+    fn jsdf_aircraft_and_airdrop_meshes_are_valid_and_bounded() {
+        let check = |m: &MeshBuf, label: &str| {
+            assert!(!m.is_empty(), "{label} should not be empty");
+            assert!(
+                m.pos.iter().all(|p| p.iter().all(|v| v.is_finite())),
+                "{label} has non-finite coords"
+            );
+            assert!(
+                m.idx.iter().all(|&i| (i as usize) < m.pos.len()),
+                "{label} has out-of-range vertex index"
+            );
+        };
+        let (f2, f2d) = f2_mesh();
+        check(&f2, "f2");
+        assert_eq!(f2d.len(), 2);
+        let (c2, c2d) = c2_mesh();
+        check(&c2, "c2");
+        assert_eq!(c2d.len(), 2);
+        let (ah, ahd) = ah64_mesh();
+        check(&ah, "ah64");
+        assert_eq!(ahd.len(), 2);
+        let rotor = build_ah64_rotor_mesh();
+        check(&rotor, "ah64_rotor");
+        let crate_m = build_airdrop_crate_mesh();
+        check(&crate_m, "airdrop_crate");
+        let chute = build_chute_mesh();
+        check(&chute, "airdrop_chute");
+        let (lo, hi) = chute.aabb();
+        assert!(
+            lo.y >= -0.05 && hi.y > 7.4 && hi.y < 8.0,
+            "chute y {lo:?}..{hi:?}"
+        );
     }
 }

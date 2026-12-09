@@ -312,22 +312,44 @@ fn person(out: &mut MeshBuf, p: Vec2, r: &mut Lcg) {
     let at = |x: f32, y: f32, z: f32| base * Mat4::from_translation(Vec3::new(x, y, z));
     out.add(&capsule(0.17, 0.36, 2, 6), at(0.0, 1.08, 0.0), hex(shirt));
     out.add(&sphere(0.115, 6, 4), at(0.0, 1.55, 0.0), hex(skin));
+    out.add(&sphere(0.118, 6, 4), at(0.0, 1.60, -0.014), hex(0x1e1b18));
     out.add(&cuboid(0.11, 0.78, 0.13), at(-0.09, 0.39, 0.0), hex(legs));
     out.add(&cuboid(0.11, 0.78, 0.13), at(0.09, 0.39, 0.0), hex(legs));
+    for sx in [-0.09_f32, 0.09] {
+        out.add(
+            &cuboid(0.12, 0.08, 0.21),
+            at(sx, 0.04, 0.035),
+            hex(0x1e1e20),
+        );
+    }
     out.add(&cuboid(0.07, 0.56, 0.08), at(-0.23, 1.04, 0.0), hex(shirt));
-    out.add(&cuboid(0.07, 0.56, 0.08), at(0.23, 1.04, 0.0), hex(shirt));
     if r.f() < 0.3 {
+        out.add(
+            &cuboid(0.07, 0.52, 0.08),
+            at(0.24, 1.32, 0.0) * Mat4::from_rotation_z(-0.42),
+            hex(shirt),
+        );
         out.add(
             &quad(0.42, 0.28, Vec3::new(0.47, 1.9, 0.0), FULL),
             base,
             hex(0xc8141a),
         );
-        out.add(
-            &quad(0.19, 0.13, Vec3::new(0.36, 1.97, 0.002), FULL),
-            base,
-            hex(0x1a2f7a),
-        );
+        for sz in [-0.002_f32, 0.002] {
+            out.add(
+                &quad(0.19, 0.13, Vec3::new(0.36, 1.97, sz), FULL),
+                base,
+                hex(0x1a2f7a),
+            );
+            out.add(
+                &quad(0.075, 0.075, Vec3::new(0.36, 1.97, sz * 1.6), FULL),
+                base,
+                hex(0xffffff),
+            );
+        }
         out.add(&cuboid(0.02, 0.9, 0.02), at(0.25, 1.6, 0.0), hex(0xd8d2c0));
+        out.add(&sphere(0.026, 4, 4), at(0.25, 2.06, 0.0), hex(0xd6b04b));
+    } else {
+        out.add(&cuboid(0.07, 0.56, 0.08), at(0.23, 1.04, 0.0), hex(shirt));
     }
 }
 
@@ -436,9 +458,19 @@ fn ensure_free(
     let mut crowd = MeshBuf::default();
     for p in &plan.flag_poles {
         crowd.add(
+            &cuboid(0.28, 0.14, 0.28),
+            Mat4::from_translation(*p - Vec3::Y * 1.88),
+            hex(0x6e726e),
+        );
+        crowd.add(
             &cylinder(0.04, 0.05, 3.9, 5),
             Mat4::from_translation(*p),
             hex(0x4a4a4a),
+        );
+        crowd.add(
+            &sphere(0.07, 6, 4),
+            Mat4::from_translation(*p + Vec3::Y * 1.97),
+            hex(0xd6b04b),
         );
     }
     let mut rl = Lcg(0x2c0de ^ (i as u32).wrapping_mul(0x9e37_79b9));

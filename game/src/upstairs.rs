@@ -17,7 +17,7 @@ use bevy::prelude::*;
 use crate::combat::PlayerStance;
 use crate::dialogue::{NpcKey, NpcSpot, NpcSpots, TalkTo};
 use crate::game_flow::GameFlow;
-use crate::geom::{MeshBuf, cuboid, hex, place, shape};
+use crate::geom::{MeshBuf, cuboid, cylinder, hex, place, shape};
 use crate::i18n::{Language, tr};
 use crate::map::data::{Seg, seg_dist};
 use crate::map::interiors::{Fixture, body_mesh};
@@ -194,13 +194,132 @@ fn setup_art(mut commands: Commands, mut materials: ResMut<Assets<StandardMateri
     });
 }
 
+fn add_angled_rail(buf: &mut MeshBuf, a: Vec3, b: Vec3, radius: f32, col: [f32; 4]) {
+    let delta = b - a;
+    let len = delta.length();
+    if len < 1e-4 {
+        return;
+    }
+    let rot = Quat::from_rotation_arc(Vec3::Y, delta / len);
+    buf.add(
+        &cylinder(radius, radius, len, 6),
+        Mat4::from_translation((a + b) * 0.5) * Mat4::from_quat(rot),
+        col,
+    );
+}
+
+/// Appends a Taiwanese 磨石子 (terrazzo) stair flight with non-slip nosing strips and a wooden handrail.
+fn add_stair_flight(buf: &mut MeshBuf, start: Vec2, dir: Vec2, y0: f32, rise: f32, steps: usize) {
+    let step = cuboid(1.0, 1.0, 1.0);
+    let boxes = flight_boxes(start, dir, y0, rise, steps);
+    if boxes.is_empty() {
+        return;
+    }
+    let right = Vec2::new(dir.y, -dir.x);
+    for (c, size, yaw) in &boxes {
+        buf.add(
+            &step,
+            place(c.x, c.y, c.z, *yaw) * Mat4::from_scale(*size),
+            hex(0x9c9588),
+        );
+        // Dark anti-slip tread nosing bar along the front lip (-Z in local step coords)
+        buf.add(
+            &cuboid(size.x + 0.02, 0.032, 0.06),
+            place(c.x, c.y + size.y * 0.5 - 0.012, c.z, *yaw)
+                * Mat4::from_translation(Vec3::new(0.0, 0.0, -size.z * 0.42)),
+            hex(0x463d32),
+        );
+    }
+    // Outer iron stanchions + classic Taipei painted mahogany handrail
+    if let (Some((c0, s0, _)), Some((c1, s1, _))) = (boxes.first(), boxes.last()) {
+        let p0 = Vec3::new(
+            c0.x + right.x * 0.50,
+            c0.y + s0.y * 0.5,
+            c0.z + right.y * 0.50,
+        );
+        let p1 = Vec3::new(
+            c1.x + right.x * 0.50,
+            c1.y + s1.y * 0.5,
+            c1.z + right.y * 0.50,
+        );
+        let top0 = p0 + Vec3::Y * 0.85;
+        let top1 = p1 + Vec3::Y * 0.85;
+        let mid = p0.lerp(p1, 0.5);
+        for base in [p0, mid, p1] {
+            buf.add(
+                &cylinder(0.022, 0.024, 0.85, 6),
+                Mat4::from_translation(base + Vec3::Y * 0.425),
+                hex(0x383c3e),
+            );
+        }
+        add_angled_rail(buf, top0, top1, 0.028, hex(0x6f2d24));
+    }
+}
+
+/// Appends the stairwell drop opening curb and open iron/wood balustrade on an upper floor.
+fn add_stairwell_balustrade(buf: &mut MeshBuf, landing: Vec2, dir: Vec2, y: f32) {
+    let yaw = dir.x.atan2(dir.y);
+    let base = place(landing.x, y, landing.y, yaw);
+    buf.add(
+        &cuboid(1.1, 0.02, 1.6),
+        base * Mat4::from_translation(Vec3::new(0.0, 0.03, 0.5)),
+        hex(0x221f1c),
+    );
+    let post = cuboid(0.048, 0.90, 0.048);
+    let picket = cuboid(0.022, 0.78, 0.022);
+    // Low terrazzo curbs on the three enclosed edges (front entrance z = -0.3 stays open)
+    for (dx, dz, w, d) in [
+        (-0.60_f32, 0.50_f32, 0.08, 1.66),
+        (0.60, 0.50, 0.08, 1.66),
+        (0.0, 1.30, 1.28, 0.08),
+    ] {
+        buf.add(
+            &cuboid(w, 0.12, d),
+            base * Mat4::from_translation(Vec3::new(dx, 0.06, dz)),
+            hex(0x7a7368),
+        );
+        buf.add(
+            &cuboid(w * 0.85, 0.046, d * 0.85),
+            base * Mat4::from_translation(Vec3::new(dx, 0.90, dz)),
+            hex(0x6f2d24),
+        );
+        buf.add(
+            &cuboid(w * 0.45, 0.026, d * 0.45),
+            base * Mat4::from_translation(Vec3::new(dx, 0.48, dz)),
+            hex(0x383c3e),
+        );
+    }
+    for (px, pz) in [(-0.60, -0.30), (0.60, -0.30), (-0.60, 1.30), (0.60, 1.30)] {
+        buf.add(
+            &post,
+            base * Mat4::from_translation(Vec3::new(px, 0.45, pz)),
+            hex(0x383c3e),
+        );
+    }
+    for dz in [0.10_f32, 0.50, 0.90] {
+        for sx in [-0.60_f32, 0.60] {
+            buf.add(
+                &picket,
+                base * Mat4::from_translation(Vec3::new(sx, 0.50, dz)),
+                hex(0x383c3e),
+            );
+        }
+    }
+    for dx in [-0.30_f32, 0.0, 0.30] {
+        buf.add(
+            &picket,
+            base * Mat4::from_translation(Vec3::new(dx, 0.50, 1.30)),
+            hex(0x383c3e),
+        );
+    }
+}
+
 fn spawn_ground_flights(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     art: Res<FloorArt>,
 ) {
     let w = crate::map::world();
-    let step = cuboid(1.0, 1.0, 1.0);
     let mut cells: std::collections::BTreeMap<(i32, i32), MeshBuf> = Default::default();
     for s in &w.stairs {
         let key = (
@@ -208,13 +327,7 @@ fn spawn_ground_flights(
             (s.landing.y / 80.0).floor() as i32,
         );
         let buf = cells.entry(key).or_default();
-        for (c, size, yaw) in flight_boxes(s.landing, s.dir, 0.0, 1.6, 6) {
-            buf.add(
-                &step,
-                place(c.x, c.y, c.z, yaw) * Mat4::from_scale(size),
-                hex(0x8a8276),
-            );
-        }
+        add_stair_flight(buf, s.landing, s.dir, 0.0, 1.6, 6);
     }
     for (_, buf) in cells {
         commands.spawn((
@@ -398,6 +511,17 @@ fn spawn_floor(commands: &mut Commands, meshes: &mut Assets<Mesh>, art: &FloorAr
             place(m.x, y + 0.5, m.y, -yaw),
             hex(0xd8d2c4),
         );
+        // Dark terrazzo baseboard plinth & weathered concrete parapet coping cap
+        body.add(
+            &cuboid(l + 0.22, 0.12, 0.24),
+            place(m.x, y + 0.06, m.y, -yaw),
+            hex(0x6c655b),
+        );
+        body.add(
+            &cuboid(l + 0.24, 0.06, 0.25),
+            place(m.x, y + 1.03, m.y, -yaw),
+            hex(0xa29b8f),
+        );
     }
     for fx in &up.fixtures {
         body.add(
@@ -406,36 +530,11 @@ fn spawn_floor(commands: &mut Commands, meshes: &mut Assets<Mesh>, art: &FloorAr
             [1.0; 4],
         );
     }
-    let step = cuboid(1.0, 1.0, 1.0);
     if f < s.floors {
-        for (c, size, yaw) in flight_boxes(s.up(), s.dir, y, s.storey * 0.5, 6) {
-            body.add(
-                &step,
-                place(c.x, c.y, c.z, yaw) * Mat4::from_scale(size),
-                hex(0x8a8276),
-            );
-        }
+        add_stair_flight(&mut body, s.up(), s.dir, y, s.storey * 0.5, 6);
     }
-    // the opening down: a dark well with a rail on three sides
-    let yaw = s.dir.x.atan2(s.dir.y);
-    body.add(
-        &cuboid(1.1, 0.02, 1.6),
-        place(s.landing.x, y + 0.03, s.landing.y, yaw)
-            * Mat4::from_translation(Vec3::new(0.0, 0.0, 0.5)),
-        hex(0x2a2622),
-    );
-    for (dx, dz, w, d) in [
-        (-0.6, 0.5, 0.05, 1.6),
-        (0.6, 0.5, 0.05, 1.6),
-        (0.0, 1.3, 1.2, 0.05),
-    ] {
-        body.add(
-            &cuboid(w, 0.9, d),
-            place(s.landing.x, y + 0.45, s.landing.y, yaw)
-                * Mat4::from_translation(Vec3::new(dx, 0.0, dz)),
-            hex(0x5a5a58),
-        );
-    }
+    // the opening down: a dark well surrounded by a curbed Taiwanese iron/wood balustrade
+    add_stairwell_balustrade(&mut body, s.landing, s.dir, y);
     commands.spawn((
         FloorView,
         Mesh3d(meshes.add(slab.into_mesh())),
@@ -514,5 +613,22 @@ mod tests {
         }
         up.leave();
         assert!(!up.active() && up.height() == 0.0);
+    }
+
+    #[test]
+    fn stair_flight_and_balustrade_meshes_are_valid_and_bounded() {
+        let w = crate::map::world();
+        let s = w.stairs[0];
+        let mut buf = MeshBuf::default();
+        add_stair_flight(&mut buf, s.landing, s.dir, 0.0, 1.6, 6);
+        add_stairwell_balustrade(&mut buf, s.landing, s.dir, 3.0);
+        assert!(!buf.is_empty());
+        assert!(buf.pos.iter().all(|p| p.iter().all(|v| v.is_finite())));
+        assert!(buf.idx.iter().all(|&i| (i as usize) < buf.pos.len()));
+        let (lo, hi) = buf.aabb();
+        assert!(
+            lo.y >= -0.05 && hi.y > 3.85 && hi.y < 4.1,
+            "stairs y {lo:?}..{hi:?}"
+        );
     }
 }
