@@ -25,7 +25,8 @@ use crate::i18n::{Language, tr};
 use crate::inventory::Inventory;
 use crate::player::{MoveInput, Player};
 use crate::roles::{Gender, ROLES, SelectedRole};
-use crate::story::{PRO_NEWS, STORY_LATE, STORY_PROLOGUE, WANHUA_DISTRICTS};
+use crate::sectors::{SECTORS, known_area};
+use crate::story::{PRO_NEWS, STORY_LATE, STORY_PROLOGUE};
 use crate::survival::{DawnTracker, Shelter, ShelterEnvironment};
 use crate::worldmap::MapProgress;
 use crate::worldplay::{PlayerNeeds, ScavengeState};
@@ -210,17 +211,18 @@ impl SaveFile {
             || campaign.news_i > PRO_NEWS.len()
             || !finite_range(campaign.notice_t, 0.0, 3600.0)
             || campaign.notice.len() > 16_384
-            || campaign.reclaimed.len() > WANHUA_DISTRICTS.len()
-            || campaign.reclaim_at.len() > WANHUA_DISTRICTS.len()
+            // v24.33 every area counts here, 中正 and 大同 included
+            || campaign.reclaimed.len() > SECTORS.len()
+            || campaign.reclaim_at.len() > SECTORS.len()
             || campaign.reclaim_at.iter().any(|(name, p)| {
-                !WANHUA_DISTRICTS.contains(&name.as_str())
+                !known_area(name)
                     || p.iter().any(|n| !n.is_finite() || n.abs() > 1_000_000.0)
             })
             || !unique_strings(&campaign.reclaimed, 128)
             || campaign
                 .reclaimed
                 .iter()
-                .any(|name| !WANHUA_DISTRICTS.contains(&name.as_str()))
+                .any(|name| !known_area(name))
             || campaign.fired.len() > 1000
             || !unique_strings(&campaign.fired, 128)
             || campaign.act1_i > STORY_PROLOGUE.len()

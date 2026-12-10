@@ -197,6 +197,11 @@ impl Canvas {
     }
 
     /// Even-odd polygon fill with 4× vertical supersampling.
+    ///
+    /// Only the rows on the canvas are scanned, and in each row only the span
+    /// the polygon covers is blended: every pixel gets the same coverage, added
+    /// in the same order, as when each row was a fresh canvas-wide buffer (a
+    /// thin line across the whole paper map used to cost a full row per pixel).
     pub fn fill_poly(&mut self, pts: &[(f32, f32)], c: [f32; 4]) {
         if pts.len() < 3 {
             return;
@@ -204,11 +209,13 @@ impl Canvas {
         let ymin = pts.iter().map(|p| p.1).fold(f32::MAX, f32::min).floor() as i32;
         let ymax = pts.iter().map(|p| p.1).fold(f32::MIN, f32::max).ceil() as i32;
         let ss = 4;
-        for py in ymin..ymax {
-            let mut row = vec![0.0f32; self.w + 2];
+        let mut row = vec![0.0f32; self.w + 2];
+        let mut xs = Vec::new();
+        for py in ymin.max(0)..ymax.min(self.h as i32) {
+            let (mut lo, mut hi) = (usize::MAX, 0);
             for s in 0..ss {
                 let sy = py as f32 + (s as f32 + 0.5) / ss as f32;
-                let mut xs = Vec::new();
+                xs.clear();
                 for i in 0..pts.len() {
                     let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
                     if (a.1 > sy) != (b.1 > sy) {
@@ -225,14 +232,19 @@ impl Canvas {
                         let cov = ((px + 1) as f32).min(x1) - (px as f32).max(x0);
                         if cov > 0.0 && px >= 0 {
                             row[px as usize] += cov / ss as f32;
+                            lo = lo.min(px as usize);
+                            hi = hi.max(px as usize + 1);
                         }
                     }
                 }
             }
-            for (px, cov) in row.iter().enumerate().take(self.w) {
-                if *cov > 0.0 {
-                    self.blend(px as i32, py, c, cov.min(1.0));
+            if lo < hi {
+                for (px, &cov) in row.iter().enumerate().take(hi.min(self.w)).skip(lo) {
+                    if cov > 0.0 {
+                        self.blend(px as i32, py, c, cov.min(1.0));
+                    }
                 }
+                row[lo..hi].fill(0.0);
             }
         }
     }
@@ -408,4 +420,89 @@ pub fn image_with_mips(w: usize, h: usize, rgba8: &[u8], srgb: bool, repeat: boo
         ..default()
     });
     img
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The fill before rows were clamped and spans tracked: a fresh canvas-wide
+    /// row for every scanline, in or out of the canvas.
+    fn fill_poly_reference(c: &mut Canvas, pts: &[(f32, f32)], col: [f32; 4]) {
+        let ymin = pts.iter().map(|p| p.1).fold(f32::MAX, f32::min).floor() as i32;
+        let ymax = pts.iter().map(|p| p.1).fold(f32::MIN, f32::max).ceil() as i32;
+        let ss = 4;
+        for py in ymin..ymax {
+            let mut row = vec![0.0f32; c.w + 2];
+            for s in 0..ss {
+                let sy = py as f32 + (s as f32 + 0.5) / ss as f32;
+                let mut xs = Vec::new();
+                for i in 0..pts.len() {
+                    let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+                    if (a.1 > sy) != (b.1 > sy) {
+                        xs.push(a.0 + (sy - a.1) / (b.1 - a.1) * (b.0 - a.0));
+                    }
+                }
+                xs.sort_by(|a, b| a.total_cmp(b));
+                for seg in xs.chunks(2) {
+                    if seg.len() < 2 {
+                        break;
+                    }
+                    let (x0, x1) = (seg[0].max(0.0), seg[1].min(c.w as f32));
+                    for px in x0.floor() as i32..x1.ceil() as i32 {
+                        let cov = ((px + 1) as f32).min(x1) - (px as f32).max(x0);
+                        if cov > 0.0 && px >= 0 {
+                            row[px as usize] += cov / ss as f32;
+                        }
+                    }
+                }
+            }
+            for (px, cov) in row.iter().enumerate().take(c.w) {
+                if *cov > 0.0 {
+                    c.blend(px as i32, py, col, cov.min(1.0));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn polygon_fill_matches_the_full_row_reference_pixel_for_pixel() {
+        let mut seed = 7u32;
+        let mut f = || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            seed as f32 / u32::MAX as f32
+        };
+        let (mut fast, mut slow) = (Canvas::new(97, 61), Canvas::new(97, 61));
+        for k in 0..400 {
+            let n = 3 + (f() * 6.0) as usize;
+            // centres up to a canvas beyond each edge, sizes from a hair to the whole canvas
+            let (cx, cy) = (f() * 291.0 - 97.0, f() * 183.0 - 61.0);
+            let size = if k % 3 == 0 { 0.6 } else { f() * 150.0 };
+            let pts: Vec<_> = (0..n)
+                .map(|_| (cx + (f() - 0.5) * size, cy + (f() - 0.5) * size * f()))
+                .collect();
+            let col = [f(), f(), f(), 0.2 + f() * 0.8];
+            fast.fill_poly(&pts, col);
+            fill_poly_reference(&mut slow, &pts, col);
+        }
+        // the grid's long thin lines
+        for x in 0..20 {
+            let (a, b) = ((x as f32 * 5.3, -40.0), (x as f32 * 4.1, 120.0));
+            fast.line(a.0, a.1, b.0, b.1, 0.7, [0.3, 0.2, 0.1, 1.0]);
+            let d = Vec2::new(b.0 - a.0, b.1 - a.1);
+            let n = Vec2::new(-d.y, d.x) / d.length() * (0.7 / 2.0);
+            fill_poly_reference(
+                &mut slow,
+                &[
+                    (a.0 + n.x, a.1 + n.y),
+                    (b.0 + n.x, b.1 + n.y),
+                    (b.0 - n.x, b.1 - n.y),
+                    (a.0 - n.x, a.1 - n.y),
+                ],
+                [0.3, 0.2, 0.1, 1.0],
+            );
+        }
+        assert!(fast.px == slow.px);
+        assert!(fast.px.iter().filter(|p| p[3] > 0.0).count() > 3000);
+    }
 }

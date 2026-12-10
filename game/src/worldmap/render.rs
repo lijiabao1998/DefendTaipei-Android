@@ -7,7 +7,7 @@ use crate::game_flow::GameFlow;
 use crate::i18n::{Language, UiFont, tr};
 use crate::input::ScreenRect;
 use crate::map::EvacSites;
-use crate::map::canvas::{Canvas, css};
+use crate::map::canvas::{Canvas, css, rgba};
 use crate::map::data::{Bld, WorldData};
 use crate::player::Player;
 use crate::survival::{Shelter, TRADE_SPOTS};
@@ -31,7 +31,7 @@ struct RenderKey {
     player: IVec2,
     heading: i32,
     progress_tick: u32,
-    held: u16,
+    held: u32,
     home: Vec2,
     evac: Option<Vec2>,
     toggle: ScreenRect,
@@ -144,7 +144,8 @@ pub(super) fn render(
                     .iter()
                     .enumerate()
                     .fold(0, |mask, (i, s)| {
-                        mask | (u16::from(c.reclaimed.iter().any(|n| n == s.zh)) << i)
+                        const _: () = assert!(crate::sectors::SECTORS.len() <= 32);
+                        mask | (u32::from(c.reclaimed.iter().any(|n| n == s.zh)) << i)
                     })
             })
         } else {
@@ -414,7 +415,7 @@ fn draw_paper(
     heading: f32,
     home: Vec2,
     evac: Option<Vec2>,
-    held: u16,
+    held: u32,
     lang: Language,
 ) -> (Canvas, Vec<Label>) {
     let ratio = (1000.0 / rect.width()).min(800.0 / rect.height()).min(1.0);
@@ -425,6 +426,9 @@ fn draw_paper(
     let px = |p: Vec2| (view.screen(p, rect) - rect.min) * ratio;
     let world_min = view.world(rect.min, rect);
     let world_max = view.world(rect.max, rect);
+    // v24.33 the map reaches 中正 and 大同: read the explored cells once.
+    let seen = progress.grid();
+    let explored = |p: Vec2| super::cell_of(p).is_some_and(|(x, y)| seen[y * GRID_W + x]);
     // Subtle paper grid. Its metre spacing stays attached to the world.
     for axis in 0..2 {
         let lo = (world_min[axis] / 50.0).floor() as i32;
@@ -481,7 +485,26 @@ fn draw_paper(
         }
     }
     if let Some(city) = data.districts {
-        for tile in city.visible_tiles(world_min, world_max) {
+        // The paper fog is opaque: a tile with no explored cell in or next to
+        // it would only be painted over.
+        let mut lit = HashSet::new();
+        for (x, y) in progress
+            .revealed
+            .iter()
+            .filter_map(|&id| super::cell_at(id))
+        {
+            let p = ORIGIN + Vec2::new(x as f32 + 0.5, y as f32 + 0.5) * CELL;
+            let (tx, tz) = crate::map::districts::key(p, crate::map::districts::TILE);
+            for dx in -1..=1 {
+                for dz in -1..=1 {
+                    lit.insert((tx + dx, tz + dz));
+                }
+            }
+        }
+        for (_, tile) in city
+            .visible(world_min, world_max)
+            .filter(|(k, _)| lit.contains(k))
+        {
             for park in &tile.parks {
                 let clipped = clip_poly(
                     park.iter().map(|&v| px(v)).collect(),
@@ -493,7 +516,7 @@ fn draw_paper(
                 );
             }
             for (_, ring) in &tile.buildings {
-                if !ring.iter().any(|&v| progress.explored(v)) {
+                if !ring.iter().any(|&v| explored(v)) {
                     continue;
                 }
                 let clipped = clip_poly(
@@ -529,14 +552,14 @@ fn draw_paper(
     for y in lo.y as usize..hi.y as usize {
         let mut x = lo.x as usize;
         while x < hi.x as usize {
-            if progress.revealed.contains(&super::cell_id(x, y)) {
+            if seen[y * GRID_W + x] {
                 x += 1;
                 continue;
             }
             let from = x;
             x += 1;
             if view.scale < 0.4 {
-                while x < hi.x as usize && !progress.revealed.contains(&super::cell_id(x, y)) {
+                while x < hi.x as usize && !seen[y * GRID_W + x] {
                     x += 1;
                 }
             }
@@ -549,6 +572,45 @@ fn draw_paper(
                 CELL * view.scale * ratio + 0.3,
                 [shade, shade + 0.015, shade, 1.0],
             );
+        }
+    }
+    // v24.33 the districts' boundaries, dashed over the fog (map.ts `drawOver`):
+    // each dash stays at its place along the ring as the map moves.
+    let rings = crate::map::districts::rings();
+    let (on, off) = (9.0 * ratio, 5.0 * ratio);
+    let pad = Vec2::splat(30.0 / view.scale);
+    for d in rings {
+        if d.hi.cmplt(world_min - pad).any() || d.lo.cmpgt(world_max + pad).any() {
+            continue;
+        }
+        let mut along = 0.0;
+        for (&a, &b) in d.ring.iter().zip(d.ring.iter().cycle().skip(1)) {
+            let start = along * view.scale * ratio;
+            along += a.distance(b);
+            let (sa, sb) = (px(a), px(b));
+            let len = sa.distance(sb);
+            if len < 0.01 || clip_line(sa, sb, width as f32, height as f32).is_none() {
+                continue;
+            }
+            let dir = (sb - sa) / len;
+            let mut t = -(start % (on + off));
+            while t < len {
+                let (u, v) = (t.max(0.0), (t + on).min(len));
+                if v > u {
+                    let (p, q) = (sa + dir * u, sa + dir * v);
+                    if let Some((p, q)) = clip_line(p, q, width as f32, height as f32) {
+                        c.line(
+                            p.x,
+                            p.y,
+                            q.x,
+                            q.y,
+                            2.2 * ratio,
+                            rgba(120.0, 40.0, 30.0, 0.7),
+                        );
+                    }
+                }
+                t += on + off;
+            }
         }
     }
     let mut labels = Vec::new();
@@ -720,6 +782,28 @@ fn draw_paper(
         size: 13.0,
         backing: true,
     });
+    // the name of each district, large and faint across it, under every other label
+    let mut names: Vec<Label> = rings
+        .iter()
+        .filter_map(|d| {
+            let copy = tr(lang, d.zh, d.en);
+            let size = if lang == Language::ZhTw { 34.0 } else { 26.0 };
+            let w = copy.chars().count() as f32
+                * size
+                * if lang == Language::ZhTw { 1.05 } else { 0.62 };
+            let at = view.screen(d.middle(), rect);
+            let r = ScreenRect::new(at.x - w * 0.5, at.y - size * 0.7, w, size * 1.4);
+            (rect.contains(r.min) && r.max.x < rect.max.x && r.max.y < rect.max.y).then(|| Label {
+                rect: r,
+                copy: copy.to_owned(),
+                color: Color::srgba(0.47, 0.16, 0.12, 0.2),
+                size,
+                backing: false,
+            })
+        })
+        .collect();
+    names.append(&mut labels);
+    let mut labels = names;
     // Labels are native UI layered above the canvas. Drawing the player last in the
     // image alone cannot protect it from a road-name backing at the same location.
     let player_bounds = pointer.bounds();
@@ -967,6 +1051,78 @@ mod tests {
                 red_pixels > 100,
                 "player raster lost its circle/arrow: {red_pixels}"
             );
+        }
+    }
+
+    #[test]
+    fn the_whole_map_shows_the_three_districts_and_their_boundaries() {
+        let data = crate::map::world();
+        let rect = map_layout(Vec2::new(390.0, 844.0)).content;
+        let mut view = MapView::default();
+        view.fit(rect);
+        // a walk from 西門町 to 北門, 台北車站 and 大稻埕
+        let walk = [
+            Vec2::new(330.0, -230.0),
+            Vec2::new(700.0, -1050.0),
+            Vec2::new(1450.0, -560.0),
+            Vec2::new(700.0, -1820.0),
+        ];
+        let mut progress = MapProgress::default();
+        for pair in walk.windows(2) {
+            for k in 0..=200 {
+                progress.reveal(
+                    pair[0].lerp(pair[1], k as f32 / 200.0),
+                    super::super::REVEAL_RADIUS,
+                );
+            }
+        }
+        let start = std::time::Instant::now();
+        let (canvas, labels) = draw_paper(
+            data,
+            &view,
+            &progress,
+            rect,
+            walk[0],
+            0.0,
+            walk[0],
+            None,
+            0,
+            Language::ZhTw,
+        );
+        eprintln!("the whole map drawn in {:?}", start.elapsed());
+        for name in ["萬華區", "中正區", "大同區"] {
+            assert!(labels.iter().any(|l| l.copy == name), "{name}");
+        }
+        // the dashes along 中正's boundary, away from the markers
+        let ratio = canvas.w as f32 / rect.width();
+        let ring = &crate::map::districts::rings()[1].ring;
+        let (mut samples, mut inked) = (0, 0);
+        for (&a, &b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+            for k in 1..8 {
+                let p = (view.screen(a.lerp(b, k as f32 / 8.0), rect) - rect.min) * ratio;
+                let (x, y) = (p.x.round() as i32, p.y.round() as i32);
+                if x < 2 || y < 2 || x >= canvas.w as i32 - 2 || y >= canvas.h as i32 - 2 {
+                    continue;
+                }
+                samples += 1;
+                let near = (-1..=1).flat_map(|dx| (-1..=1).map(move |dy| (x + dx, y + dy)));
+                inked += usize::from(near.into_iter().any(|(x, y)| {
+                    let c = canvas.px[y as usize * canvas.w + x as usize];
+                    c[0] > c[1] + 0.12 && c[0] > c[2] + 0.12
+                }));
+            }
+        }
+        assert!(samples > 300 && inked * 3 > samples, "{inked} of {samples}");
+        if let Some(path) = std::env::var_os("DEFEND_TAIPEI_MAP_PPM") {
+            let mut out = format!("P6 {} {} 255\n", canvas.w, canvas.h).into_bytes();
+            for c in &canvas.px {
+                out.extend(
+                    c[..3]
+                        .iter()
+                        .map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8),
+                );
+            }
+            std::fs::write(path, out).unwrap();
         }
     }
 

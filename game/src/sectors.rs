@@ -10,6 +10,10 @@
 //!
 //! The nine outer districts each have five permanent roster entries. Their street
 //! entities stream near the player; an unloaded post still counts as occupied.
+//!
+//! v24.33 中正 and 大同: sixteen more areas, held and taken back the same way,
+//! but not part of the campaign. Its count, the counteroffensive and the
+//! ending are about 萬華's fifteen ([`NSEC`]).
 
 use bevy::prelude::*;
 
@@ -19,7 +23,7 @@ use crate::i18n::{Language, tr};
 use crate::inventory::{Inventory, item};
 use crate::player::Player;
 use crate::save::LoadCompleted;
-use crate::story::{DistrictReclaimed, WANHUA_DISTRICTS};
+use crate::story::DistrictReclaimed;
 use crate::survival::Shelter;
 use crate::ui::{PauseOpen, UiModal};
 use crate::worldplay::{ScavengeState, WorldNotice, WorldSet};
@@ -46,8 +50,12 @@ const fn s(zh: &'static str, en: &'static str, x: f32, z: f32) -> Sector {
     }
 }
 
-/// The fifteen campaign areas in the Web order (`SECTORS[0..NSEC]`).
-pub const SECTORS: [Sector; 15] = [
+/// The campaign: 萬華's fifteen areas, the ones that have to be taken back to win.
+pub const NSEC: usize = 15;
+
+/// Every area in the Web order: the campaign's fifteen (`SECTORS[0..NSEC]`),
+/// then v24.33's 中正 and 大同.
+pub const SECTORS: [Sector; 31] = [
     s("西門町", "Ximending", 330.0, -230.0),
     s("中華路", "Zhonghua Road", 420.0, 260.0),
     s("康定路", "Kangding Road", -40.0, 60.0),
@@ -63,7 +71,40 @@ pub const SECTORS: [Sector; 15] = [
     s("加蚋仔", "Kalah", -1000.0, 2120.0),
     s("馬場町", "Machangding", 420.0, 2350.0),
     s("雙園", "Shuangyuan", -1300.0, 2560.0),
+    // v24.33 中正區
+    s("台北車站", "Taipei Station", 1450.0, -560.0),
+    s("博愛特區", "Bo-ai Quarter", 950.0, 120.0),
+    s("華山", "Huashan", 2660.0, -340.0),
+    s("東門", "East Gate", 1500.0, 230.0),
+    s("南門", "South Gate", 1470.0, 900.0),
+    s("植物園", "Botanical Garden", 800.0, 950.0),
+    s("古亭", "Guting", 1850.0, 1500.0),
+    s("廈門街", "Xiamen Street", 1750.0, 2050.0),
+    s("水源", "Shuiyuan", 3000.0, 2850.0),
+    // v24.33 大同區
+    s("北門", "North Gate", 700.0, -1050.0),
+    s("後車站", "Rear Station", 1250.0, -950.0),
+    s("大稻埕", "Dadaocheng", 700.0, -1820.0),
+    s("雙連", "Shuanglian", 1780.0, -1840.0),
+    s("民權西路", "Minquan West Road", 1650.0, -2420.0),
+    s("大橋頭", "Daqiaotou", 980.0, -2450.0),
+    s("大龍峒", "Dalongdong", 1340.0, -3500.0),
 ];
+
+/// Is this one of the campaign's areas taken back (by its name)?
+pub fn campaign_area(name: &str) -> bool {
+    SECTORS[..NSEC].iter().any(|s| s.zh == name)
+}
+
+/// Is this any area's name (campaign or not)?
+pub fn known_area(name: &str) -> bool {
+    SECTORS.iter().any(|s| s.zh == name)
+}
+
+/// How many of the campaign's areas are in a reclaimed list (`libN`).
+pub fn campaign_reclaimed(reclaimed: &[String]) -> usize {
+    reclaimed.iter().filter(|n| campaign_area(n)).count()
+}
 
 /// v21 hand-built core: the original 1.1 × 1.0 km box (西門町–龍山寺).
 pub const CORE_MIN: Vec2 = Vec2::new(-555.0, -497.0);
@@ -73,16 +114,32 @@ pub fn in_core(p: Vec2) -> bool {
     p.x > CORE_MIN.x && p.x < CORE_MAX.x && p.y > CORE_MIN.y && p.y < CORE_MAX.y
 }
 
-/// `sectorOf`: the campaign area of a point is its nearest anchor.
+/// `inExtra`: outside the core, in one of the districts added to 萬華.
+pub fn in_extra(p: Vec2) -> bool {
+    !in_core(p)
+        && crate::map::districts::rings()
+            .iter()
+            .skip(1)
+            .any(|d| d.contains(p))
+}
+
+/// `sectorOf`: a point in 中正 or 大同 belongs to the nearest of their areas;
+/// anywhere else (萬華, and land outside every district) to the nearest of
+/// the campaign's.
 pub fn sector_of(p: Vec2) -> usize {
-    SECTORS
-        .iter()
-        .enumerate()
-        .min_by(|(_, a), (_, b)| {
-            a.at.distance_squared(p)
-                .total_cmp(&b.at.distance_squared(p))
+    let range = if in_extra(p) {
+        NSEC..SECTORS.len()
+    } else {
+        0..NSEC
+    };
+    range
+        .min_by(|&a, &b| {
+            SECTORS[a]
+                .at
+                .distance_squared(p)
+                .total_cmp(&SECTORS[b].at.distance_squared(p))
         })
-        .map_or(0, |(i, _)| i)
+        .unwrap_or(0)
 }
 
 /// `outerSector`: areas whose anchor lies outside the hand-built core.
@@ -106,21 +163,31 @@ pub struct SectorCount {
 pub struct SectorStatus {
     pub here: usize,
     pub reclaimed_here: bool,
+    /// Campaign areas taken back.
     pub reclaimed: usize,
-    pub counts: [SectorCount; 15],
+    /// Areas of the other districts taken back (the HUD's 外區).
+    pub beyond: usize,
+    pub counts: [SectorCount; SECTORS.len()],
 }
 
 impl SectorStatus {
-    /// Occupation soldiers still alive in the campaign areas.
+    /// Occupation soldiers still alive, in every area (`殘存佔領軍`).
     pub fn alive(&self) -> u32 {
         self.counts.iter().map(|c| c.alive).sum()
     }
 }
 
-pub fn count_sectors(roster: &PatrolRoster, dead: &[u32]) -> [SectorCount; 15] {
-    let mut counts = [SectorCount::default(); 15];
+pub fn count_sectors(roster: &PatrolRoster, dead: &[u32]) -> [SectorCount; SECTORS.len()] {
+    let mut counts = [SectorCount::default(); SECTORS.len()];
     for (id, at) in &roster.0 {
-        let c = &mut counts[sector_of(*at)];
+        let i = sector_of(*at);
+        // `checkSectors`: an outer area is held by its own garrison only. The
+        // hand-built map reaches past the core box into 中正, and its patrols
+        // that start there count for no area (as on the Web).
+        if outer_sector(i) && *id < crate::map::districts::FIRST_ID {
+            continue;
+        }
+        let c = &mut counts[i];
         c.total += 1;
         if !dead.contains(id) {
             c.alive += 1;
@@ -130,7 +197,7 @@ pub fn count_sectors(roster: &PatrolRoster, dead: &[u32]) -> [SectorCount; 15] {
 }
 
 /// Areas whose soldiers are all down and are not yet in the reclaimed list.
-pub fn newly_liberated(counts: &[SectorCount; 15], reclaimed: &[String]) -> Vec<usize> {
+pub fn newly_liberated(counts: &[SectorCount; SECTORS.len()], reclaimed: &[String]) -> Vec<usize> {
     (0..SECTORS.len())
         .filter(|&i| {
             counts[i].total > 0
@@ -365,11 +432,8 @@ fn check_sectors(
     let next = SectorStatus {
         here,
         reclaimed_here: campaign.reclaimed.iter().any(|n| n == SECTORS[here].zh),
-        reclaimed: campaign
-            .reclaimed
-            .iter()
-            .filter(|n| WANHUA_DISTRICTS.contains(&n.as_str()))
-            .count(),
+        reclaimed: campaign_reclaimed(&campaign.reclaimed),
+        beyond: campaign.reclaimed.len() - campaign_reclaimed(&campaign.reclaimed),
         counts,
     };
     status.set_if_neq(next);
@@ -467,10 +531,11 @@ fn show_title(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::story::WANHUA_DISTRICTS;
 
     #[test]
     fn sector_names_are_the_campaign_list_in_order() {
-        let names: Vec<_> = SECTORS.iter().map(|s| s.zh).collect();
+        let names: Vec<_> = SECTORS[..NSEC].iter().map(|s| s.zh).collect();
         assert_eq!(names, WANHUA_DISTRICTS);
     }
 
@@ -486,6 +551,30 @@ mod tests {
         assert_eq!(SECTORS[sector_of(Vec2::new(228.0, -322.0))].zh, "西門町");
         assert_eq!(SECTORS[sector_of(Vec2::new(-460.0, 266.0))].zh, "華西街");
         assert_eq!(SECTORS[sector_of(Vec2::new(-85.0, 41.0))].zh, "康定路");
+    }
+
+    #[test]
+    fn zhongzheng_and_datong_areas_are_kept_apart_from_the_campaign() {
+        let rings = crate::map::districts::rings();
+        let names: Vec<_> = rings.iter().map(|d| d.zh).collect();
+        assert_eq!(names, ["萬華區", "中正區", "大同區"]);
+        for (i, sector) in SECTORS.iter().enumerate().skip(NSEC) {
+            let home = if i < NSEC + 9 { 1 } else { 2 };
+            assert!(rings[home].contains(sector.at), "{}", sector.zh);
+            assert!(in_extra(sector.at) && outer_sector(i), "{}", sector.zh);
+            assert_eq!(sector_of(sector.at), i, "{}", sector.zh);
+        }
+        // 萬華 keeps its own areas right up to the line (西門町 by 北門)
+        for (i, sector) in SECTORS.iter().enumerate().take(NSEC) {
+            assert!(!in_extra(sector.at) && sector_of(sector.at) == i);
+        }
+        assert!(sector_of(Vec2::new(300.0, -700.0)) < NSEC);
+        let beyond: Vec<String> = SECTORS[NSEC..].iter().map(|s| s.zh.to_owned()).collect();
+        assert!(beyond.iter().all(|n| known_area(n) && !campaign_area(n)));
+        assert_eq!(campaign_reclaimed(&beyond), 0);
+        let mut all = beyond.clone();
+        all.push("西門町".into());
+        assert_eq!(campaign_reclaimed(&all), 1);
     }
 
     #[test]

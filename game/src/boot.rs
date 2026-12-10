@@ -231,17 +231,17 @@ pub const PARTS: [Part; 16] = [
     Part {
         zh: "排出臨街的房子",
         en: "Lining the streets with houses",
-        share: 0.002,
+        share: 0.001,
     },
     Part {
         zh: "填滿街廓裡的房子",
         en: "Filling the blocks",
-        share: 0.025,
+        share: 0.019,
     },
     Part {
         zh: "規劃每一棟樓",
         en: "Planning every building",
-        share: 0.004,
+        share: 0.003,
     },
     Part {
         zh: "擺上街上的東西和工事",
@@ -251,57 +251,57 @@ pub const PARTS: [Part; 16] = [
     Part {
         zh: "散落殘骸和廢車",
         en: "Scattering the wreckage",
-        share: 0.021,
+        share: 0.017,
     },
     Part {
         zh: "擺好每間房的家具",
         en: "Furnishing the rooms",
-        share: 0.51,
+        share: 0.456,
     },
     Part {
         zh: "找出每棟樓的樓梯",
         en: "Finding every building's stairs",
-        share: 0.05,
+        share: 0.046,
     },
     Part {
-        zh: "畫出十五個街區",
-        en: "Mapping the fifteen districts",
-        share: 0.01,
+        zh: "畫出萬華、中正和大同",
+        en: "Mapping Wanhua, Zhongzheng and Datong",
+        share: 0.036,
     },
     Part {
         zh: "準備畫面和介面",
         en: "Preparing the screen",
-        share: 0.007,
+        share: 0.001,
     },
     Part {
         zh: "畫牆面、屋頂和路面",
         en: "Painting walls, roofs and roads",
-        share: 0.129,
+        share: 0.105,
     },
     Part {
         zh: "蓋龍山寺",
         en: "Raising Longshan Temple",
-        share: 0.006,
+        share: 0.005,
     },
     Part {
         zh: "蓋紅樓、剝皮寮和華西街",
         en: "The Red House, Bopiliao and Huaxi Street",
-        share: 0.069,
+        share: 0.055,
     },
     Part {
         zh: "殘骸、路障和室內",
         en: "Wreckage, barricades and rooms",
-        share: 0.058,
+        share: 0.098,
     },
     Part {
         zh: "藏好物資",
         en: "Hiding the supplies",
-        share: 0.069,
+        share: 0.044,
     },
     Part {
         zh: "街上的人和車",
         en: "People and vehicles on the street",
-        share: 0.038,
+        share: 0.112,
     },
 ];
 

@@ -868,10 +868,15 @@ fn cutaway(
 fn ready_check(
     mut ready: ResMut<MapReady>,
     st: Res<Streamer>,
+    tiles: Res<district_view::Resident>,
     player: Option<Single<&Transform, With<Player>>>,
 ) {
     let p = player.map_or(world().spawn, |t| t.translation.xz());
     let (shown, wanted) = near_counts(&st, p);
+    // out past the hand-built map (萬華's outer areas, 中正, 大同) there are no
+    // chunks: the outer tiles round the survivor are what must be on screen
+    let (tiles_shown, tiles_wanted) = district_view::near_counts(&tiles, p, NEAR_R);
+    let (shown, wanted) = (shown + tiles_shown, wanted + tiles_wanted);
     ready.near = (shown, wanted);
     if ready.ready {
         return;

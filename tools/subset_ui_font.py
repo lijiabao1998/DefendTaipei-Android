@@ -35,6 +35,13 @@ def main() -> None:
     world = json.loads((root / "assets/data/wanhua.json").read_text(encoding="utf-8"))
     for road in world["roads"]:
         chars.update(road.get("n", ""))
+    # ... and those of the outer district tiles, and the districts' names.
+    tiles = json.loads((root / "assets/data/taipei-districts.json").read_text(encoding="utf-8"))
+    for _, _, _, roads, _ in tiles:
+        for road in roads:
+            chars.update(road[3])
+    for district in json.loads((root / "assets/data/district-rings.json").read_text(encoding="utf-8")):
+        chars.update(district["zh"] + district["en"])
     tmp_fonts = Path(tempfile.gettempdir()) / "defendtaipei-fonts"
     text_path = tmp_fonts / "chars.txt"
     text_path.parent.mkdir(parents=True, exist_ok=True)

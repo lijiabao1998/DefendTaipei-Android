@@ -111,6 +111,14 @@ mod tests {
         for road in &crate::map::world().roads {
             chars.extend(road.name.chars());
         }
+        // the paper map also prints the district tiles' street names and the districts' names
+        let city = crate::map::districts::atlas();
+        for road in city.tiles.values().flat_map(|t| &t.roads) {
+            chars.extend(road.name.chars());
+        }
+        for d in crate::map::districts::rings() {
+            chars.extend(d.zh.chars().chain(d.en.chars()));
+        }
         chars
     }
 

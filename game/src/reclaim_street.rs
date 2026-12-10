@@ -633,8 +633,15 @@ mod tests {
             assert!(!plan.crowd.is_empty(), "area {i} has neighbours");
         }
         // an outer area keeps only the core's edge streets nearest its anchor
-        for plan in plans.iter().skip(6) {
+        for plan in plans.iter().skip(6).take(crate::sectors::NSEC - 6) {
             assert!(plan.crowd.len() < plans[0].crowd.len());
+        }
+        // v24.33 the hand-built map reaches past the core box into 中正 (east of
+        // 中華路) and 大同's tip by 北門: those streets dress for those areas, as
+        // on the Web. No other new area has any of it.
+        for (i, plan) in plans.iter().enumerate().skip(crate::sectors::NSEC) {
+            let reached = ["博愛特區", "植物園", "北門"].contains(&SECTORS[i].zh);
+            assert_eq!(reached, !plan.crowd.is_empty(), "{}", SECTORS[i].zh);
         }
     }
 
