@@ -1,23 +1,24 @@
 """Bake the offline outer district tiles from the Web game's ODbL district tiles.
 
 萬華 outside the hand-built core, and the districts the Web added next to it
-(v24.33: 中正區 and 大同區). A tile keeps the buildings whose centre lies in one
-of those districts and the road and park pieces whose middle does.
+(v24.33: 中正區 and 大同區; v24.34: 大安區 and 中山區). A tile keeps the
+buildings whose centre lies in one of those districts and the road and park
+pieces whose middle does.
 
-The first bake only cut a box out of 萬華 (`FIRST_BOX`). Everything it took is
-taken again first and in the same order, so every one of its tiles starts with
+Each bake only appends, as the Web's `expand.mjs` does. The first bake cut a
+box out of 萬華 (`FIRST_BOX`): everything it took is taken again first and in
+the same order. Then what the box had cut off (萬華's north tip by 西門, its
+south and east edges) and 中正 and 大同, exactly as the bake of v24.33 read
+them (its world, `BOUNDS_33`). Then 大安 and 中山. So every tile starts with
 exactly what it had: the street supplies, posts and caches the game derives
-from them stay where they were. What the box had cut off (萬華's north tip by
-西門, its south and east edges) and the new districts come after.
+from them stay where they were.
 
 Writes the tiles and, next to them, the district boundaries (`district-rings.json`).
 """
 import argparse
-import io
 import json
 import math
 import subprocess
-import tarfile
 from collections import defaultdict
 from pathlib import Path
 
@@ -25,9 +26,14 @@ SOURCE = "b9b0a2736642b37dd45925a4719dfef08b8f36b4"
 PREFIX = "public/data/district/"
 SIZE = 200
 # The districts baked, in the Web index's order, with their English names.
-DISTRICTS = {"萬華區": "Wanhua", "中正區": "Zhongzheng", "大同區": "Datong"}
+DISTRICTS = {"萬華區": "Wanhua", "中正區": "Zhongzheng", "大同區": "Datong",
+             "大安區": "Da'an", "中山區": "Zhongshan"}
+# The districts each bake added, in order (the first is 萬華 outside FIRST_BOX).
+ADDED = (("萬華區", "中正區", "大同區"), ("大安區", "中山區"))
 # The world: every chosen ring, out to whole tiles. Mirrors `districts::MIN` / `MAX`.
-BOUNDS = (-2000, -4400, 3600, 3600)
+BOUNDS = (-2000, -5800, 6800, 3800)
+# The world of the v24.33 bake (萬華, 中正, 大同): the tiles it read.
+BOUNDS_33 = (-2000, -4400, 3600, 3600)
 # The first bake's box and the source tiles it read (x -11..4, z -5..15).
 FIRST_BOX = (-1800, -600, 600, 2800)
 FIRST_KEYS = ((-11, 4), (-5, 15))
@@ -79,24 +85,34 @@ def main(repo, dest):
     assert names == list(DISTRICTS), names
     for r in rings:
         assert all(inside(p, BOUNDS) for p in r), "a district leaves BOUNDS"
+    by_name = dict(zip(names, rings))
+    for r in (by_name[n] for n in ADDED[0]):
+        assert all(inside(p, BOUNDS_33) for p in r), "a v24.33 district leaves BOUNDS_33"
 
-    def in_city(p):
-        return any(footprint(p, r) for r in rings)
+    def within(added):
+        chosen = [by_name[n] for n in added]
+        return lambda p: any(footprint(p, r) for r in chosen)
 
     def first(k):
         x, z = (int(v) for v in k.split("_"))
         return FIRST_KEYS[0][0] <= x <= FIRST_KEYS[0][1] and FIRST_KEYS[1][0] <= z <= FIRST_KEYS[1][1]
 
     # Read neighbouring owners too: the source assigns whole ways to tiles.
-    keys = [k for k in index["tiles"]
-            if BOUNDS[0] - SIZE <= int(k.split("_")[0]) * SIZE <= BOUNDS[2]
-            and BOUNDS[1] - SIZE <= int(k.split("_")[1]) * SIZE <= BOUNDS[3]]
-    archive = git("archive", SOURCE, *(PREFIX + k + ".json" for k in sorted(keys)))
-    sources = {}
-    pack = tarfile.open(fileobj=io.BytesIO(archive))
-    for member in pack:
-        if member.isfile():
-            sources[member.name[len(PREFIX):-len(".json")]] = json.load(pack.extractfile(member))
+    def read(k, box):
+        return (box[0] - SIZE <= int(k.split("_")[0]) * SIZE <= box[2]
+                and box[1] - SIZE <= int(k.split("_")[1]) * SIZE <= box[3])
+    keys = [k for k in index["tiles"] if read(k, BOUNDS)]
+    # One `cat-file` for all of them: the paths no longer fit on a Windows command line.
+    wanted = sorted(keys)
+    out = subprocess.run(["git", "-C", repo, "cat-file", "--batch"], check=True, capture_output=True,
+                         input="".join(f"{SOURCE}:{PREFIX}{k}.json\n" for k in wanted).encode()).stdout
+    sources, at = {}, 0
+    for k in wanted:
+        head = out.index(b"\n", at)
+        _, kind, size = out[at:head].split()
+        assert kind == b"blob", k
+        sources[k] = json.loads(out[head + 1:head + 1 + int(size)])
+        at = head + 2 + int(size)
 
     tiles = defaultdict(lambda: {"b": [], "r": [], "p": []})
     unique_roads, unique_buildings = set(), set()
@@ -149,37 +165,42 @@ def main(repo, dest):
             for a, b in zip(r["p"], r["p"][1:]):
                 road(a, b, r["t"], r.get("n", ""), lambda m: inside(m, FIRST_BOX))
     first_counts = {k: (len(t["b"]), len(t["r"])) for k, t in tiles.items()}
-    # Pass 2: the rest of the chosen districts, appended.
-    for k in sorted(sources):
-        data = sources[k]
-        for b in data["b"]:
-            building(b, lambda p: in_city(centre(p)))
-        for r in data["r"]:
-            for a, b in zip(r["p"], r["p"][1:]):
-                road(a, b, r["t"], r.get("n", ""), in_city)
+    # Then each later bake's districts, appended: the v24.33 one over the tiles it read.
+    for added, box in zip(ADDED, (BOUNDS_33, BOUNDS)):
+        keep = within(added)
+        for k in sorted(k for k in sources if read(k, box)):
+            data = sources[k]
+            for b in data["b"]:
+                building(b, lambda p: keep(centre(p)))
+            for r in data["r"]:
+                for a, b in zip(r["p"], r["p"][1:]):
+                    road(a, b, r["t"], r.get("n", ""), keep)
 
     xs = sorted(set(bx + [CORE[0], CORE[2]]))
     zs = sorted(set(bz + [CORE[1], CORE[3]]))
-    for park in index["park"]:
-        poly = park["p"]
-        if len(poly) < 3:
-            continue
-        border = [min(p[0] for p in poly), min(p[1] for p in poly),
-                  max(p[0] for p in poly), max(p[1] for p in poly)]
-        # Split polygons at the core and tile seams. Only the owning tile draws them.
-        for x, x1 in zip(xs, xs[1:]):
-            if border[2] <= x or border[0] >= x1:
+    # The first bake drew every park piece in its box; outside it only the districts'. A tile is
+    # cut in two by the core's seams, and its halves can lie in districts of different bakes: each
+    # bake's pieces are appended after the last one's.
+    def first_parks(mid):
+        return inside(mid, FIRST_BOX) or within(ADDED[0])(mid)
+    for keep in (first_parks, lambda mid: not first_parks(mid) and within(ADDED[1])(mid)):
+        for park in index["park"]:
+            poly = park["p"]
+            if len(poly) < 3:
                 continue
-            for z, z1 in zip(zs, zs[1:]):
-                mid = ((x + x1) / 2, (z + z1) / 2)
-                if inside(mid, CORE) or border[3] <= z or border[1] >= z1:
+            border = [min(p[0] for p in poly), min(p[1] for p in poly),
+                      max(p[0] for p in poly), max(p[1] for p in poly)]
+            # Split polygons at the core and tile seams. Only the owning tile draws them.
+            for x, x1 in zip(xs, xs[1:]):
+                if border[2] <= x or border[0] >= x1:
                     continue
-                # The first bake drew every park piece in its box; outside it only the districts'.
-                if not inside(mid, FIRST_BOX) and not in_city(mid):
-                    continue
-                p = clip(clip(clip(clip(poly, 0, x, 1), 0, x1, -1), 1, z, 1), 1, z1, -1)
-                if len(set(p)) >= 3:
-                    tiles[tile(mid)]["p"].append(p)
+                for z, z1 in zip(zs, zs[1:]):
+                    mid = ((x + x1) / 2, (z + z1) / 2)
+                    if inside(mid, CORE) or border[3] <= z or border[1] >= z1 or not keep(mid):
+                        continue
+                    p = clip(clip(clip(clip(poly, 0, x, 1), 0, x1, -1), 1, z, 1), 1, z1, -1)
+                    if len(set(p)) >= 3:
+                        tiles[tile(mid)]["p"].append(p)
     output = [[x, z, d["b"], d["r"], d["p"]] for (x, z), d in sorted(tiles.items())]
     dest.write_text(json.dumps(output, ensure_ascii=False, separators=(",", ":")) + "\n",
                     encoding="utf-8", newline="\n")

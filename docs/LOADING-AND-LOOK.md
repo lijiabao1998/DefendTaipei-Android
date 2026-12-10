@@ -28,8 +28,8 @@ draw between the pieces, and the bar only moves when a piece of work finishes.
 The share of the bar for each step (`boot::PARTS`) is its share of the time
 on a timed boot of a debug build on the development laptop: the `DTBOOT`
 lines in the log give the end of every step in milliseconds since launch.
-Re-time and re-weight when a step changes a lot. Last re-timed with 中正 and
-大同 (median of six boots; see `docs/DISTRICTS-PARITY.md`).
+Re-time and re-weight when a step changes a lot. Last re-timed with 大安 and
+中山 (median of six boots; see `docs/DISTRICTS-PARITY.md`).
 
 The screen comes back for:
 

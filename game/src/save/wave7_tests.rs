@@ -83,11 +83,11 @@ fn wave6_android_continue_then_cold_resume_14_of_15_and_finish_in_combat() {
         let counts = crate::sectors::count_sectors(&roster, &[]);
         assert!(counts[..6].iter().all(|s| s.total > 0));
         assert!(counts[6..].iter().all(|s| s.total == 5));
-        assert_eq!(roster.0.len(), 64 + 45 + 16 * 5);
+        assert_eq!(roster.0.len(), 64 + 45 + 35 * 5);
         // Set up the prior battles through normal death accounting. The final
         // defender is never sent a synthetic death event or a liberation command.
         for (id, at) in roster.0 {
-            // 中正 and 大同 stay occupied: the ending is 萬華's
+            // the added districts stay occupied: the ending is 萬華's
             if id != last.id && !legacy.world.dead.contains(&id) && sector_of(at) < NSEC {
                 w.write_message(EnemyDied {
                     id,

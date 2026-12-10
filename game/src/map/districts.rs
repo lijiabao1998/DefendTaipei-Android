@@ -1,6 +1,6 @@
 //! Offline, 200 m Web district tiles outside the historic hand-built core:
-//! 萬華 and, as on the Web since v24.33, 中正 and 大同 next to it
-//! (`tools/bake_districts.py`). The same baked footprints drive rendering,
+//! 萬華 and, as on the Web, 中正 and 大同 (v24.33) and 大安 and 中山 (v24.34)
+//! next to it (`tools/bake_districts.py`). The same baked footprints drive rendering,
 //! collision and the paper map.
 use super::data::{Seg, pip, road_w};
 use crate::sectors::{SECTORS, sector_of};
@@ -9,8 +9,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::OnceLock;
 
 /// The world: every baked district, out to whole tiles (`BOUNDS` in the bake).
-pub const MIN: Vec2 = Vec2::new(-2000.0, -4400.0);
-pub const MAX: Vec2 = Vec2::new(3600.0, 3600.0);
+pub const MIN: Vec2 = Vec2::new(-2000.0, -5800.0);
+pub const MAX: Vec2 = Vec2::new(6800.0, 3800.0);
 pub const TILE: f32 = 200.0;
 pub const GUARDS: usize = 5;
 pub const FIRST_ID: u32 = 100_000;
@@ -213,11 +213,31 @@ impl Atlas {
             }
         }
         for (i, sector) in SECTORS.iter().enumerate().skip(6) {
-            let mut tiles: Vec<_> = city
-                .tiles
-                .iter()
-                .filter(|(_, t)| t.buildings.len() >= 4 && t.roads.len() >= 3)
-                .collect();
+            // An added district's area keeps its garrison in its own district (雙連's
+            // guards stand in 大同, though the 中山 streets across 中山北路 are its land),
+            // on its own district's streets, on a tile with enough of them: the Web's
+            // rule for the areas of v24.37, and what keeps 中正's and 大同's posts where
+            // they were when 大安 and 中山 came.
+            let home = (i >= crate::sectors::NSEC)
+                .then(|| rings().iter().find(|d| d.contains(sector.at)))
+                .flatten();
+            let built_up = |t: &Tile| match home {
+                None => t.buildings.len() >= 4 && t.roads.len() >= 3,
+                Some(d) => {
+                    let centre = |p: &[Vec2]| p.iter().copied().sum::<Vec2>() / p.len() as f32;
+                    t.buildings
+                        .iter()
+                        .filter(|(_, p)| d.contains(centre(p)))
+                        .nth(3)
+                        .is_some()
+                        && t.roads
+                            .iter()
+                            .filter(|r| d.contains(r.a.midpoint(r.b)))
+                            .nth(2)
+                            .is_some()
+                }
+            };
+            let mut tiles: Vec<_> = city.tiles.iter().collect();
             tiles.sort_by(|(a, _), (b, _)| {
                 let dist = |k: &Key| {
                     (Vec2::new(k.0 as f32 + 0.5, k.1 as f32 + 0.5) * TILE)
@@ -227,7 +247,17 @@ impl Atlas {
             });
             let mut points = Vec::new();
             'tiles: for (_, t) in tiles {
-                let mut roads: Vec<_> = t.roads.iter().filter(|r| r.width >= 4.0).collect();
+                if !built_up(t) {
+                    continue;
+                }
+                // (a road is in the district its middle is in, as the bake has it)
+                let mut roads: Vec<_> = t
+                    .roads
+                    .iter()
+                    .filter(|r| {
+                        r.width >= 4.0 && home.is_none_or(|d| d.contains(r.a.midpoint(r.b)))
+                    })
+                    .collect();
                 roads.sort_by(|a, b| {
                     ((a.a + a.b) * 0.5)
                         .distance_squared(sector.at)
@@ -237,6 +267,7 @@ impl Atlas {
                     for f in [0.5, 0.2, 0.8] {
                         let at = road.a.lerp(road.b, f);
                         if sector_of(at) == i
+                            && home.is_none_or(|d| d.contains(at))
                             && city.clear(at, 1.5)
                             && points.iter().all(|p: &Vec2| p.distance(at) > 8.0)
                         {

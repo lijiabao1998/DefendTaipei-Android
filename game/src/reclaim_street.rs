@@ -96,12 +96,24 @@ struct Plan {
 }
 
 /// Per-area meshes and state.
-#[derive(Resource, Default)]
+#[derive(Resource)]
 struct StreetState {
     plans: Vec<Plan>,
     occ: [Option<Entity>; N],
     free: [Option<Entity>; N],
     gathered: [bool; N],
+}
+
+// (derived `Default` stops at arrays of 32)
+impl Default for StreetState {
+    fn default() -> Self {
+        Self {
+            plans: vec![],
+            occ: [None; N],
+            free: [None; N],
+            gathered: [false; N],
+        }
+    }
 }
 
 #[derive(Resource)]

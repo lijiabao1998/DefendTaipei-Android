@@ -28,59 +28,97 @@ use crate::ui::{ConsumedPresses, PauseOpen, UiModal};
 // Fixed world-space grid, independent of screen size, pan or zoom. A cell
 // keeps the id it was saved with when the map grows, so old exploration
 // stays where it was after an app update.
-pub const GRID_W: usize = 560;
-pub const GRID_H: usize = 800;
+pub const GRID_W: usize = 880;
+pub const GRID_H: usize = 960;
 pub const CELL: f32 = 10.0;
 pub const ORIGIN: Vec2 = crate::map::districts::MIN;
-// IDs 0..11200 were serialized with the Wave 6 origin (-560,-500).
-const OUTER_BASE: u32 = 65536;
-// v24.3x 萬華's tiles: a 240 × 340 grid from (-1800,-600), ids from OUTER_BASE.
-const WANHUA_ORIGIN: Vec2 = Vec2::new(-1800.0, -600.0);
-const WANHUA_W: usize = 240;
-const WANHUA_H: usize = 340;
-// v24.33 中正 and 大同: the rest of the grid, ids from WIDE_BASE.
-const WIDE_BASE: u32 = 1 << 20;
-const _: () = assert!(OUTER_BASE as usize + WANHUA_W * WANHUA_H < WIDE_BASE as usize);
-const _: () = assert!(WIDE_BASE as usize + GRID_W * GRID_H < u32::MAX as usize);
-/// The cell where the Wanhua grid started in this grid.
-const WANHUA_AT: (usize, usize) = (
-    ((WANHUA_ORIGIN.x - ORIGIN.x) / CELL) as usize,
-    ((WANHUA_ORIGIN.y - ORIGIN.y) / CELL) as usize,
-);
-fn cell_id(x: usize, y: usize) -> u32 {
-    let (wx, wy) = (x.wrapping_sub(WANHUA_AT.0), y.wrapping_sub(WANHUA_AT.1));
-    if (124..236).contains(&wx) && (10..110).contains(&wy) {
-        ((wy - 10) * 112 + wx - 124) as u32
-    } else if wx < WANHUA_W && wy < WANHUA_H {
-        OUTER_BASE + (wy * WANHUA_W + wx) as u32
-    } else {
-        WIDE_BASE + (y * GRID_W + x) as u32
+const _: () = assert!(ORIGIN.x + GRID_W as f32 * CELL == crate::map::districts::MAX.x);
+const _: () = assert!(ORIGIN.y + GRID_H as f32 * CELL == crate::map::districts::MAX.y);
+
+/// One of the grids the map has had, in the order they came: a cell takes its
+/// id from the first that has it.
+struct Grid {
+    /// its south-west corner, in metres
+    origin: Vec2,
+    w: usize,
+    h: usize,
+    /// the id of its first cell
+    base: u32,
+}
+const GRIDS: [Grid; 4] = [
+    // Wave 6: the hand-built core, ids 0..11200.
+    Grid {
+        origin: Vec2::new(-560.0, -500.0),
+        w: 112,
+        h: 100,
+        base: 0,
+    },
+    // v24.3x 萬華's tiles: 240 × 340 from (-1800,-600).
+    Grid {
+        origin: Vec2::new(-1800.0, -600.0),
+        w: 240,
+        h: 340,
+        base: 65536,
+    },
+    // v24.33 中正 and 大同: 560 × 800 from (-2000,-4400).
+    Grid {
+        origin: Vec2::new(-2000.0, -4400.0),
+        w: 560,
+        h: 800,
+        base: 1 << 20,
+    },
+    // v24.34 大安 and 中山: the whole of this grid.
+    Grid {
+        origin: ORIGIN,
+        w: GRID_W,
+        h: GRID_H,
+        base: 1 << 21,
+    },
+];
+const _: () = {
+    let mut i = 1;
+    while i < GRIDS.len() {
+        let (a, b) = (&GRIDS[i - 1], &GRIDS[i]);
+        assert!(a.base as usize + a.w * a.h <= b.base as usize);
+        // every earlier grid lies inside this one, on its cells
+        assert!(b.origin.x >= ORIGIN.x && b.origin.y >= ORIGIN.y);
+        assert!(b.origin.x + b.w as f32 * CELL <= ORIGIN.x + GRID_W as f32 * CELL);
+        assert!(b.origin.y + b.h as f32 * CELL <= ORIGIN.y + GRID_H as f32 * CELL);
+        i += 1;
+    }
+    let last = &GRIDS[GRIDS.len() - 1];
+    assert!((last.base as usize + last.w * last.h) < u32::MAX as usize);
+};
+
+impl Grid {
+    /// This grid's first cell, in the current grid.
+    fn at(&self) -> (usize, usize) {
+        (
+            ((self.origin.x - ORIGIN.x) / CELL) as usize,
+            ((self.origin.y - ORIGIN.y) / CELL) as usize,
+        )
     }
 }
+
+fn cell_id(x: usize, y: usize) -> u32 {
+    for g in &GRIDS {
+        let at = g.at();
+        let (gx, gy) = (x.wrapping_sub(at.0), y.wrapping_sub(at.1));
+        if gx < g.w && gy < g.h {
+            return g.base + (gy * g.w + gx) as u32;
+        }
+    }
+    unreachable!("the last grid is the whole map")
+}
 fn valid_id(id: u32) -> bool {
-    if id < 11200 {
-        return true;
-    }
-    let back = |v: u32, w: usize, at: (usize, usize)| {
-        cell_id(v as usize % w + at.0, v as usize / w + at.1) == id
-    };
-    if let Some(v) = id.checked_sub(WIDE_BASE) {
-        return (v as usize) < GRID_W * GRID_H && back(v, GRID_W, (0, 0));
-    }
-    id.checked_sub(OUTER_BASE)
-        .is_some_and(|v| (v as usize) < WANHUA_W * WANHUA_H && back(v, WANHUA_W, WANHUA_AT))
+    cell_at(id).is_some_and(|(x, y)| x < GRID_W && y < GRID_H && cell_id(x, y) == id)
 }
 /// The cell a saved id stands for (the inverse of [`cell_id`]).
 fn cell_at(id: u32) -> Option<(usize, usize)> {
-    let id = id as usize;
-    if id < 11200 {
-        return Some((id % 112 + 124 + WANHUA_AT.0, id / 112 + 10 + WANHUA_AT.1));
-    }
-    if let Some(v) = id.checked_sub(WIDE_BASE as usize) {
-        return (v < GRID_W * GRID_H).then_some((v % GRID_W, v / GRID_W));
-    }
-    let v = id.checked_sub(OUTER_BASE as usize)?;
-    (v < WANHUA_W * WANHUA_H).then_some((v % WANHUA_W + WANHUA_AT.0, v / WANHUA_W + WANHUA_AT.1))
+    let g = GRIDS.iter().rev().find(|g| id >= g.base)?;
+    let v = (id - g.base) as usize;
+    let at = g.at();
+    (v < g.w * g.h).then_some((v % g.w + at.0, v / g.w + at.1))
 }
 pub const MAX_NOTES: usize = 128;
 const REVEAL_RADIUS: f32 = 38.0;
@@ -867,21 +905,40 @@ mod tests {
         assert_eq!(centre(0), Vec2::new(-555.0, -495.0));
         assert_eq!(centre(11199), Vec2::new(555.0, 495.0));
         // v24.3x: ids from 65536 counted 240 cells a row from (-1800,-600).
-        assert_eq!(centre(OUTER_BASE), Vec2::new(-1795.0, -595.0));
-        assert_eq!(
-            centre(OUTER_BASE + 339 * 240 + 239),
-            Vec2::new(595.0, 2795.0)
-        );
-        // between the two old ranges, and past the end, nothing
-        for id in [11200, 65535, OUTER_BASE + 240 * 340, WIDE_BASE - 1] {
+        let (wanhua, wide, wider) = (GRIDS[1].base, GRIDS[2].base, GRIDS[3].base);
+        assert_eq!(centre(wanhua), Vec2::new(-1795.0, -595.0));
+        assert_eq!(centre(wanhua + 339 * 240 + 239), Vec2::new(595.0, 2795.0));
+        // v24.33: ids from 1 << 20 counted 560 cells a row from (-2000,-4400).
+        assert_eq!(centre(wide), Vec2::new(-1995.0, -4395.0));
+        assert_eq!(centre(wide + 799 * 560 + 559), Vec2::new(3595.0, 3595.0));
+        // between the old ranges, and past the end, nothing
+        for id in [
+            11200,
+            65535,
+            wanhua + 240 * 340,
+            wide - 1,
+            wide + 560 * 800,
+            wider - 1,
+            wider + (GRID_W * GRID_H) as u32,
+        ] {
             assert!(!valid_id(id) && cell_at(id).is_none(), "{id}");
         }
-        // 中正 (台北車站) and 大同 (大稻埕) are on the map now
+        // 中正 (台北車站) and 大同 (大稻埕) keep the ids of v24.33
         let mut p = MapProgress::default();
         for at in [Vec2::new(1450.0, -560.0), Vec2::new(700.0, -1820.0)] {
             assert!(p.reveal(at, 38.0) && p.explored(at));
         }
-        assert!(p.revealed.iter().all(|&id| id >= WIDE_BASE) && p.validate());
+        assert!(p.revealed.iter().all(|&id| (wide..wider).contains(&id)) && p.validate());
+        // and 大安 (東區) and 中山 (大直, 劍南) past that grid are on the map now
+        let mut q = MapProgress::default();
+        for at in [
+            Vec2::new(4400.0, -50.0),
+            Vec2::new(4480.0, -4300.0),
+            Vec2::new(5300.0, -4850.0),
+        ] {
+            assert!(q.reveal(at, 38.0) && q.explored(at));
+        }
+        assert!(q.revealed.iter().all(|&id| id >= wider) && q.validate());
         let grid = p.grid();
         assert_eq!(grid.iter().filter(|&&v| v).count(), p.revealed.len());
     }

@@ -522,7 +522,7 @@ fn update_hud(
     let status = sectors
         .as_deref()
         .map_or_else(String::new, |s| match *lang {
-            // v24.33 the areas of 中正 and 大同 are counted apart (外區)
+            // v24.33 the areas of the added districts are counted apart (外區)
             Language::ZhTw => format!(
                 "已奪回街區 {} / {}{}｜殘存佔領軍 {}",
                 s.reclaimed,

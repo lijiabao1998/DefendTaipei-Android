@@ -136,18 +136,21 @@ fn walk_and_cycle_from_the_core_to_dongyuan_market_and_back() {
     }
 }
 
+/// Where an earlier build put the outer posts, supply boxes and street crates
+/// ([`write_outer_layout`]).
+#[derive(serde::Deserialize)]
+struct OldLayout {
+    posts: Vec<(u32, [f32; 2])>,
+    caches: Vec<(usize, [f32; 2])>,
+    supplies: Vec<(String, [f32; 2], String)>,
+}
+
 #[test]
 fn the_first_bakes_posts_caches_and_supplies_stay_where_they_were() {
     // Written by the build before 中正 and 大同 joined (萬華's box only). The
     // bake keeps that box's tiles as they were, so a save's dead guards and
     // emptied crates still mean the same ones.
-    #[derive(serde::Deserialize)]
-    struct Old {
-        posts: Vec<(u32, [f32; 2])>,
-        caches: Vec<(usize, [f32; 2])>,
-        supplies: Vec<(String, [f32; 2], String)>,
-    }
-    let old: Old = serde_json::from_str(include_str!(
+    let old: OldLayout = serde_json::from_str(include_str!(
         "../../tests/fixtures/outer-layout-wanhua.json"
     ))
     .unwrap();
@@ -202,8 +205,9 @@ fn every_street_has_something_for_the_loading_screen_to_wait_for() {
         "台北車站 has no chunks"
     );
     let mut checked = 0;
-    for x in (0..112).map(|i| MIN.x + 25.0 + i as f32 * 50.0) {
-        for z in (0..160).map(|i| MIN.y + 25.0 + i as f32 * 50.0) {
+    let steps = ((MAX - MIN) / 50.0).as_uvec2();
+    for x in (0..steps.x).map(|i| MIN.x + 25.0 + i as f32 * 50.0) {
+        for z in (0..steps.y).map(|i| MIN.y + 25.0 + i as f32 * 50.0) {
             let p = Vec2::new(x, z);
             if crate::sectors::in_core(p) || rings().iter().any(|d| d.contains(p)) {
                 let (near_chunks, near_tiles) = wanted(p);
@@ -212,5 +216,84 @@ fn every_street_has_something_for_the_loading_screen_to_wait_for() {
             }
         }
     }
-    assert!(checked > 5000, "{checked}");
+    // the five districts are about 47 km², a point every 50 m
+    assert!(checked > 15_000, "{checked}");
+}
+
+#[test]
+fn zhongzheng_and_datong_keep_their_guards_and_crates() {
+    // Written by the build before 大安 and 中山 joined. Every post and supply
+    // box stays where it was. So does every street crate, but in two tiles on
+    // the new boundaries a building of 大安 or 中山 now stands on one: those
+    // two tiles' crates are placed again.
+    let old: OldLayout = serde_json::from_str(include_str!(
+        "../../tests/fixtures/outer-layout-zhongzheng-datong.json"
+    ))
+    .unwrap();
+    let city = atlas();
+    assert_eq!(old.posts.len(), 25 * GUARDS);
+    for (id, at) in &old.posts {
+        let post = &city.posts[(id - FIRST_ID) as usize];
+        assert_eq!((post.id, post.at.to_array()), (*id, *at));
+    }
+    for &(i, at) in &old.caches {
+        assert!(
+            city.caches.contains(&(i, Vec2::from_array(at))),
+            "cache {i}"
+        );
+    }
+    let built_over = ["district:14:-1:", "district:16:14:"];
+    for (id, at, kind) in &old.supplies {
+        if built_over.iter().any(|t| id.starts_with(t)) {
+            continue;
+        }
+        let site = city
+            .street_supplies
+            .iter()
+            .find(|s| &s.id == id)
+            .unwrap_or_else(|| panic!("{id} is gone"));
+        assert_eq!(
+            (site.at.to_array(), site.kind),
+            (*at, kind.as_str()),
+            "{id}"
+        );
+    }
+    for tile in built_over {
+        assert!(
+            old.supplies
+                .iter()
+                .any(|(id, at, _)| id.starts_with(tile)
+                    && city.inside_building(Vec2::from_array(*at))),
+            "{tile}"
+        );
+    }
+    // the new areas have their own guards, after the others'
+    assert_eq!(city.posts.len(), (SECTORS.len() - 6) * GUARDS);
+    for (i, sector) in SECTORS.iter().enumerate().skip(crate::sectors::NSEC) {
+        let home = rings().iter().find(|d| d.contains(sector.at)).unwrap();
+        let first = (i - 6) * GUARDS;
+        assert!(
+            city.posts[first..first + GUARDS]
+                .iter()
+                .all(|p| home.contains(p.at)),
+            "{}",
+            sector.zh
+        );
+    }
+}
+
+/// Run by hand before the next districts are baked in, to keep this build's
+/// layout as the next fixture:
+/// `LAYOUT_OUT=game/tests/fixtures/outer-layout-<…>.json cargo test -p defend_taipei --lib -- --ignored write_outer_layout`.
+#[test]
+#[ignore = "writes a layout fixture"]
+fn write_outer_layout() {
+    let city = atlas();
+    let out = serde_json::json!({
+        "source": std::env::var("LAYOUT_SOURCE").unwrap_or_default(),
+        "caches": city.caches.iter().map(|(i, at)| (i, at.to_array())).collect::<Vec<_>>(),
+        "posts": city.posts.iter().map(|p| (p.id, p.at.to_array())).collect::<Vec<_>>(),
+        "supplies": city.street_supplies.iter().map(|s| (&s.id, s.at.to_array(), s.kind)).collect::<Vec<_>>(),
+    });
+    std::fs::write(std::env::var("LAYOUT_OUT").unwrap(), out.to_string() + "\n").unwrap();
 }
