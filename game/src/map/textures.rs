@@ -67,6 +67,10 @@ pub struct MapMaterials {
     pub tin: Handle<StandardMaterial>,
     pub road: Handle<StandardMaterial>,
     pub ground: Handle<StandardMaterial>,
+    /// v24.35 grass (`Mat::Grass`).
+    pub grass: Handle<StandardMaterial>,
+    /// v24.35 an airfield's paving (`Mat::Tarmac`).
+    pub tarmac: Handle<StandardMaterial>,
     pub walk: Handle<StandardMaterial>,
     pub curb: Handle<StandardMaterial>,
     pub floor: Handle<StandardMaterial>,
@@ -432,6 +436,78 @@ fn road_tex() -> Canvas {
             let (x, y) = (r.f() * 256.0, r.f() * 256.0);
             let v = 76.0 + r.f() * 20.0;
             c.fill_rect(x, y, 0.6, 0.6, rgba(v, v, v - 2.0, 0.12));
+        }
+    })
+}
+
+/// v24.35 grass, in the Web's lawn green (`lawnMat` 0x6d8a4c): light and dark
+/// patches and short blades. An airfield's lawns, the outer parks and, tinted
+/// darker, the floor of a wood.
+fn grass_tex() -> Canvas {
+    // Broad, faint light and dark: a small dark blot repeated every few
+    // metres reads as a pattern across a lawn the size of an airfield.
+    noise_tex("#6d8a4c", 0x6a55, 6400, 0.05, |c, r| {
+        for _ in 0..10 {
+            let (x, y) = (r.f() * 256.0, r.f() * 256.0);
+            let (rad, dark) = (70.0 + r.f() * 60.0, r.f() < 0.5);
+            let v = if dark {
+                [52.0, 70.0, 36.0]
+            } else {
+                [140.0, 160.0, 98.0]
+            };
+            c.radial(
+                x,
+                y,
+                rad,
+                1.0,
+                rgba(v[0], v[1], v[2], 0.07),
+                rgba(v[0], v[1], v[2], 0.0),
+            );
+        }
+        for _ in 0..2600 {
+            let (x, y) = (r.f() * 256.0, r.f() * 256.0);
+            let (lean, l) = (r.f() * 0.8 - 0.4, 1.5 + r.f() * 2.5);
+            let v = 70.0 + r.f() * 80.0;
+            c.polyline(
+                &[(x, y), (x + lean * l, y - l)],
+                0.5,
+                rgba(v * 0.8, v, v * 0.55, 0.12),
+            );
+        }
+    })
+}
+
+/// v24.35 an airfield's runway, taxiways and aprons, in the Web's paving grey
+/// (`pavedMat` 0x47494d): fine aggregate, faint wear and a few long tyre
+/// streaks along the runway (which runs east and west), none of the patched
+/// blotches of the city's streets.
+fn tarmac_tex() -> Canvas {
+    noise_tex("#47494d", 0x7a3c, 7200, 0.05, |c, r| {
+        for _ in 0..8 {
+            let (x, y) = (r.f() * 256.0, r.f() * 256.0);
+            let v = if r.f() < 0.5 { 30.0 } else { 96.0 };
+            c.radial(
+                x,
+                y,
+                80.0 + r.f() * 60.0,
+                1.0,
+                rgba(v, v, v + 2.0, 0.06),
+                rgba(v, v, v + 2.0, 0.0),
+            );
+        }
+        for _ in 0..14 {
+            let (x, y) = (r.f() * 256.0, r.f() * 256.0);
+            let l = 40.0 + r.f() * 120.0;
+            c.polyline(
+                &[(x, y), (x + l, y + r.f() * 4.0 - 2.0)],
+                1.6,
+                rgba(24.0, 25.0, 27.0, 0.08),
+            );
+        }
+        for _ in 0..2400 {
+            let (x, y) = (r.f() * 256.0, r.f() * 256.0);
+            let v = 90.0 + r.f() * 40.0;
+            c.fill_rect(x, y, 0.7, 0.7, rgba(v, v, v, 0.1));
         }
     })
 }
@@ -1254,6 +1330,8 @@ pub fn build_materials(
         .collect();
     let road_t = tex(road_tex());
     let lot_t = tex(lot_tex());
+    let grass_t = tex(grass_tex());
+    let tarmac_t = tex(tarmac_tex());
     let walk_t = tex(sidewalk_tex());
     let curb_t = tex(curb_tex());
     let floor_t = tex(floor_tex());
@@ -1317,6 +1395,8 @@ pub fn build_materials(
         }),
         road: mats.add(std(Some(road_t), 0.95)),
         ground: mats.add(std(Some(lot_t), 1.0)),
+        grass: mats.add(std(Some(grass_t), 1.0)),
+        tarmac: mats.add(std(Some(tarmac_t), 0.92)),
         walk: mats.add(std(Some(walk_t), 0.9)),
         curb: mats.add(std(Some(curb_t), 0.85)),
         floor: mats.add(StandardMaterial {

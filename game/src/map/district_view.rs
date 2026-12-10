@@ -5,6 +5,7 @@ use super::{
     data::{pip, seg_dist},
     detail::Mulberry,
     districts::{self, Air, Atlas, Key, TILE, Tile},
+    forest,
     occlusion::CutawayMaterials,
     spawn_parts_cutaway,
 };
@@ -186,9 +187,11 @@ fn road_gap(city: &Atlas, p: Vec2) -> f32 {
     }
     best
 }
-/// v24.35 the trees of a wood, as the Web plants them on a phone: 110 tries
+/// v24.35 the trees of a wood, as the Web plants them on a desktop: 260 tries
 /// from the tile's own stream (`wood:<tile>`), off the paths, the parks and
-/// the houses; four in five a park tree (`Forest.park`), the rest shrubs.
+/// the houses; four in five a park tree (`Forest.park`), the rest shrubs. (A
+/// phone's browser stops at 110, the first 110 of these: seen from above,
+/// that is a lawn with trees on it, not a wood.)
 /// They are only drawn: like the parks' trees here, nothing walks into them.
 /// Returns how many were planted.
 fn plant_wood(out: &mut Parts, k: Key, t: &Tile, city: &Atlas) -> usize {
@@ -198,9 +201,7 @@ fn plant_wood(out: &mut Parts, k: Key, t: &Tile, city: &Atlas) -> usize {
     }
     let mut r = seeded(&format!("wood:{}_{}", k.0, k.1));
     let centre = origin(k) + TILE * 0.5;
-    let trunk = geom::cuboid(1., 1., 1.);
-    let crown = geom::sphere(1., 6, 4);
-    for _ in 0..110 {
+    for _ in 0..260 {
         let p = centre + Vec2::new(r.f() - 0.5, r.f() - 0.5) * TILE;
         let v = r.f();
         if in_core(p) || !t.woods.iter().any(|w| pip(p, w)) {
@@ -210,61 +211,53 @@ fn plant_wood(out: &mut Parts, k: Key, t: &Tile, city: &Atlas) -> usize {
             continue;
         }
         planted += 1;
-        let shade = |c: u32, tint: f32| {
-            let [r, g, b, a] = geom::hex(c);
-            [r * tint, g * tint, b * tint, a]
-        };
         if v < 0.8 {
-            // trees.ts `parkKind`
-            let u = r.f();
-            let (banyan, palm, green) = match u {
-                u if u < 0.22 => (true, false, 0x3f6140),
-                u if u < 0.42 => (false, false, 0x4e6d3f),
-                u if u < 0.54 => (false, true, 0x5b7a3c),
-                u if u < 0.68 => (false, false, 0x47683d),
-                u if u < 0.82 => (false, false, if r.f() < 0.6 { 0x8f8a42 } else { 0x557040 }),
-                u if u < 0.91 => (false, false, 0x4c6b3a),
-                _ => (false, false, 0x3d5e3a),
-            };
-            let _turn = r.f();
-            let size = if banyan {
-                1. + r.f() * 0.5
-            } else {
-                0.85 + r.f() * 0.35
-            };
-            let tint = 0.85 + r.f() * 0.25;
-            let (height, width, radius) = match (banyan, palm) {
-                (true, _) => (4.2, 0.7, 3.0),
-                (_, true) => (6.0, 0.25, 1.4),
-                _ => (3.6, 0.35, 2.1),
-            };
-            let h = height * size;
-            out.add(
-                Mat::VCol,
-                &trunk,
-                geom::at(p.x, h * 0.5, p.y) * Mat4::from_scale(Vec3::new(width, h, width)),
-                geom::hex(0x685644),
-            );
-            out.add(
-                Mat::VCol,
-                &crown,
-                geom::at(p.x, h + radius * size * 0.2, p.y)
-                    * Mat4::from_scale(Vec3::splat(radius * size)),
-                shade(green, tint),
-            );
+            forest::park(out, p, &mut || r.f());
         } else {
-            let _turn = r.f();
-            let size = 0.9 + r.f() * 0.8;
-            let tint = 0.8 + r.f() * 0.3;
-            out.add(
-                Mat::VCol,
-                &crown,
-                geom::at(p.x, 0.45 * size, p.y) * Mat4::from_scale(Vec3::new(0.9, 0.6, 0.9) * size),
-                shade(0x4d6b3c, tint),
-            );
+            forest::shrub(out, p, &mut || r.f());
         }
     }
     planted
+}
+/// The linear colour `c` as a multiple of the grass texture's own green.
+fn on_grass(c: u32) -> [f32; 4] {
+    let (a, g) = (geom::hex(c), geom::hex(GRASS));
+    [a[0] / g[0], a[1] / g[1], a[2] / g[2], 1.]
+}
+/// The colour the grass texture is painted in (district.ts `lawnMat`).
+const GRASS: u32 = 0x6d8a4c;
+/// Lights along an airfield's long painted lines (the runway's edges and
+/// centre line, the taxiways' lines), every 30 m, set on the line.
+fn line_lights(out: &mut Parts, p: &[Vec2]) {
+    let Some(side) = p
+        .iter()
+        .zip(p.iter().cycle().skip(1))
+        .map(|(a, b)| *b - *a)
+        .max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
+    else {
+        return;
+    };
+    let d = side.normalize_or_zero();
+    let n = d.perp();
+    let span = |axis: Vec2| {
+        p.iter()
+            .map(|v| v.dot(axis))
+            .fold((f32::MAX, f32::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)))
+    };
+    let ((lo, hi), (across_lo, across_hi)) = (span(d), span(n));
+    if hi - lo < 20. || across_hi - across_lo > 2.5 {
+        return;
+    }
+    let across = (across_lo + across_hi) * 0.5;
+    let stud = geom::cylinder(0.16, 0.19, 0.34, 6);
+    // stations counted from the world's origin, so the pieces a tile edge
+    // cuts a line into keep one spacing
+    let mut s = (lo / 30.).ceil() * 30.;
+    while s <= hi {
+        let at = d * s + n * across;
+        out.add(Mat::Lamp, &stud, geom::at(at.x, 0.17, at.y), [1.; 4]);
+        s += 30.;
+    }
 }
 fn build(k: Key) -> Parts {
     let city = districts::atlas();
@@ -280,22 +273,28 @@ fn build(k: Key) -> Parts {
         // v24.35 woodland under the parks; an airfield's lawn, the paving over
         // it and the runway's paint on that (district.ts `woodMat`, `lawnMat`,
         // `pavedMat`, `paintMat`)
+        let grass_uv = |_, p: [f32; 3]| [p[0] / 16., p[2] / 16.];
         for wood in &t.woods {
-            out.get(Mat::VCol)
-                .append(cap(wood, -0.03).tinted(geom::hex(0x486438)));
+            out.get(Mat::Grass)
+                .append(cap(wood, -0.03).map_uv(grass_uv).tinted(on_grass(0x486438)));
         }
         for (piece, p) in &t.air {
-            let (colour, y) = match piece {
-                Air::Lawn => (0x6d8a4c, -0.024),
-                Air::Paved => (0x47494d, -0.018),
-                Air::Marks => (0xd9d7cf, -0.012),
-            };
-            out.get(Mat::VCol)
-                .append(cap(p, y).tinted(geom::hex(colour)));
+            match piece {
+                Air::Lawn => out.get(Mat::Grass).append(cap(p, -0.024).map_uv(grass_uv)),
+                Air::Paved => out
+                    .get(Mat::Tarmac)
+                    .append(cap(p, -0.018).map_uv(|_, p| [p[0] / 20., p[2] / 20.])),
+                Air::Marks => {
+                    out.get(Mat::Marking)
+                        .append(cap(p, -0.012).tinted(geom::hex(0xd9d7cf)));
+                    line_lights(&mut out, p);
+                }
+            }
         }
+        let mut planting = seeded(&format!("park:{}_{}", k.0, k.1));
         for park in &t.parks {
-            out.get(Mat::VCol)
-                .append(cap(park, 0.008).tinted(geom::hex(0x718663)));
+            out.get(Mat::Grass)
+                .append(cap(park, 0.008).map_uv(grass_uv).tinted(on_grass(0x718663)));
             // Small planted clusters follow the actual park footprint, including Youth Park.
             for x in 0..8 {
                 for z in 0..8 {
@@ -308,13 +307,8 @@ fn build(k: Key) -> Parts {
                             .iter()
                             .all(|r| super::data::seg_dist(p, r.a, r.b) > r.width * 0.5 + 2.)
                     {
-                        box_at(&mut out, p, 1.8, Vec3::new(0.35, 3.6, 0.35), 0x685644);
-                        out.add(
-                            Mat::VCol,
-                            &geom::sphere(2.1, 6, 4),
-                            geom::at(p.x, 3.8, p.y),
-                            geom::hex(0x456843),
-                        );
+                        // the Web's park mix, from a stream of the tile's own
+                        forest::park(&mut out, p, &mut || planting.f());
                     }
                 }
             }
@@ -432,5 +426,25 @@ mod tests {
                 assert!(!t.air.iter().any(|(_, a)| pip(mid, a)));
             }
         }
+        // the thickest wood stays within what a phone draws for one tile
+        let (trees, densest) = city
+            .tiles
+            .iter()
+            .filter(|(_, t)| !t.woods.is_empty())
+            .map(|(k, t)| (plant_wood(&mut Parts::default(), *k, t, city), *k))
+            .max()
+            .unwrap();
+        let verts: usize = build(densest).0.values().map(MeshBuf::vcount).sum();
+        eprintln!("the thickest wood, {densest:?}: {trees} trees, {verts} vertices");
+        assert!(trees > 150 && verts < 150_000, "{trees} {verts}");
+        // the runway's and the taxiways' lines are lit
+        let stud = geom::cylinder(0.16, 0.19, 0.34, 6).vcount();
+        let lights: usize = city
+            .tiles
+            .iter()
+            .filter(|(_, t)| t.air.iter().any(|(a, _)| *a == Air::Marks))
+            .map(|(&k, _)| build(k).0.get(&Mat::Lamp).map_or(0, MeshBuf::vcount) / stud)
+            .sum();
+        assert!(lights > 150, "{lights}");
     }
 }

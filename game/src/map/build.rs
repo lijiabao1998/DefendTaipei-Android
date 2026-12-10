@@ -39,6 +39,10 @@ pub enum Mat {
     Brick,
     Road,
     Ground,
+    /// v24.35 lawns, parks and the floor of a wood: one grass map, vertex-tinted.
+    Grass,
+    /// v24.35 an airfield's runway, taxiways and aprons.
+    Tarmac,
     Foliage,
     Marking,
     Walk,
