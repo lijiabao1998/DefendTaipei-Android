@@ -500,14 +500,32 @@ fn draw_paper(
             .visible(world_min, world_max)
             .filter(|(k, _)| lit.contains(k))
         {
-            for park in &tile.parks {
+            let mut fill = |poly: &[Vec2], colour: &str| {
                 let clipped = clip_poly(
-                    park.iter().map(|&v| px(v)).collect(),
+                    poly.iter().map(|&v| px(v)).collect(),
                     Vec2::new(width as f32, height as f32),
                 );
                 c.fill_poly(
                     &clipped.iter().map(|p| (p.x, p.y)).collect::<Vec<_>>(),
-                    css("#a6b597"),
+                    css(colour),
+                );
+            };
+            // v24.35 the woods, darker than the parks that lie in them; then an
+            // airfield's lawns, what is paved and the runway's paint (map.ts)
+            for wood in &tile.woods {
+                fill(wood, "#97a887");
+            }
+            for park in &tile.parks {
+                fill(park, "#a6b597");
+            }
+            for (piece, p) in &tile.air {
+                fill(
+                    p,
+                    match piece {
+                        crate::map::districts::Air::Lawn => "#b7c3a0",
+                        crate::map::districts::Air::Paved => "#aaa79f",
+                        crate::map::districts::Air::Marks => "#f6f1e2",
+                    },
                 );
             }
             for (_, ring) in &tile.buildings {
@@ -1050,7 +1068,7 @@ mod tests {
     }
 
     #[test]
-    fn the_whole_map_shows_the_five_districts_and_their_boundaries() {
+    fn the_whole_map_shows_the_seven_districts_and_their_boundaries() {
         let data = crate::map::world();
         let rect = map_layout(Vec2::new(390.0, 844.0)).content;
         let mut view = MapView::default();
@@ -1085,7 +1103,15 @@ mod tests {
             Language::ZhTw,
         );
         eprintln!("the whole map drawn in {:?}", start.elapsed());
-        for name in ["萬華區", "中正區", "大同區", "大安區", "中山區"] {
+        for name in [
+            "萬華區",
+            "中正區",
+            "大同區",
+            "大安區",
+            "中山區",
+            "松山區",
+            "信義區",
+        ] {
             assert!(labels.iter().any(|l| l.copy == name), "{name}");
         }
         // the dashes along 中正's boundary, away from the markers

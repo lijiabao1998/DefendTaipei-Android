@@ -37,8 +37,8 @@ def main() -> None:
         chars.update(road.get("n", ""))
     # ... and those of the outer district tiles, and the districts' names.
     tiles = json.loads((root / "assets/data/taipei-districts.json").read_text(encoding="utf-8"))
-    for _, _, _, roads, _ in tiles:
-        for road in roads:
+    for tile in tiles:
+        for road in tile[3]:
             chars.update(road[3])
     for district in json.loads((root / "assets/data/district-rings.json").read_text(encoding="utf-8")):
         chars.update(district["zh"] + district["en"])

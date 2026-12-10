@@ -11,8 +11,8 @@
 //! The nine outer districts each have five permanent roster entries. Their street
 //! entities stream near the player; an unloaded post still counts as occupied.
 //!
-//! v24.33 中正 and 大同, v24.34 大安 and 中山: thirty-five more areas, held
-//! and taken back the same way, but not part of the campaign. Its count, the
+//! v24.33 中正 and 大同, v24.34 大安 and 中山, v24.35 松山 and 信義: fifty-four
+//! more areas, held and taken back the same way, but not part of the campaign. Its count, the
 //! counteroffensive and the ending are about 萬華's fifteen ([`NSEC`]).
 
 use bevy::prelude::*;
@@ -54,8 +54,8 @@ const fn s(zh: &'static str, en: &'static str, x: f32, z: f32) -> Sector {
 pub const NSEC: usize = 15;
 
 /// Every area in the Web order: the campaign's fifteen (`SECTORS[0..NSEC]`),
-/// then v24.33's 中正 and 大同 and v24.34's 大安 and 中山.
-pub const SECTORS: [Sector; 50] = [
+/// then v24.33's 中正 and 大同, v24.34's 大安 and 中山 and v24.35's 松山 and 信義.
+pub const SECTORS: [Sector; 69] = [
     s("西門町", "Ximending", 330.0, -230.0),
     s("中華路", "Zhonghua Road", 420.0, 260.0),
     s("康定路", "Kangding Road", -40.0, 60.0),
@@ -110,6 +110,27 @@ pub const SECTORS: [Sector; 50] = [
     s("濱江", "Binjiang", 3400.0, -3000.0),
     s("大直", "Dazhi", 4480.0, -4300.0),
     s("劍南", "Jiannan", 5300.0, -4850.0),
+    // v24.35 松山區
+    s("敦化北路", "Dunhua North Road", 4650.0, -1700.0),
+    s("小巨蛋", "Arena", 4900.0, -1150.0),
+    s("八德路", "Bade Road", 5600.0, -700.0),
+    s("三民路", "Sanmin Road", 6180.0, -1150.0),
+    s("民生社區", "Minsheng Community", 5450.0, -2050.0),
+    s("松山機場", "Songshan Airport", 5000.0, -2800.0),
+    s("撫遠街", "Fuyuan Street", 6550.0, -1900.0),
+    s("饒河街", "Raohe Street", 7450.0, -1050.0),
+    // v24.35 信義區
+    s("國父紀念館", "Sun Yat-sen Hall", 5750.0, 100.0),
+    s("信義計畫區", "Xinyi Centre", 6300.0, 400.0),
+    s("世貿", "World Trade Centre", 6000.0, 850.0),
+    s("吳興街", "Wuxing Street", 6050.0, 1550.0),
+    s("象山", "Elephant Mountain", 6900.0, 1300.0),
+    s("虎山", "Tiger Mountain", 8000.0, 900.0),
+    s("永春", "Yongchun", 7350.0, 100.0),
+    s("虎林街", "Hulin Street", 7000.0, -350.0),
+    s("五分埔", "Wufenpu", 7500.0, -650.0),
+    s("福德街", "Fude Street", 8300.0, 250.0),
+    s("崇德街", "Chongde Street", 6500.0, 2500.0),
 ];
 
 /// Is this one of the campaign's areas taken back (by its name)?
@@ -144,8 +165,8 @@ pub fn in_extra(p: Vec2) -> bool {
             .any(|d| d.contains(p))
 }
 
-/// `sectorOf`: a point in 中正, 大同, 大安 or 中山 belongs to the nearest of
-/// their areas (the Web's second set: a point of 中正 can be 永康街's);
+/// `sectorOf`: a point in one of the added districts belongs to the nearest
+/// of their areas (the Web's second set: a point of 中正 can be 永康街's);
 /// anywhere else (萬華, and land outside every district) to the nearest of
 /// the campaign's.
 pub fn sector_of(p: Vec2) -> usize {
@@ -592,9 +613,20 @@ mod tests {
     fn the_added_districts_areas_are_kept_apart_from_the_campaign() {
         let rings = crate::map::districts::rings();
         let names: Vec<_> = rings.iter().map(|d| d.zh).collect();
-        assert_eq!(names, ["萬華區", "中正區", "大同區", "大安區", "中山區"]);
-        // 中正 9, 大同 7, 大安 10, 中山 9, in the Web's order
-        let homes = [(1, 9), (2, 7), (3, 10), (4, 9)];
+        assert_eq!(
+            names,
+            [
+                "萬華區",
+                "中正區",
+                "大同區",
+                "大安區",
+                "中山區",
+                "松山區",
+                "信義區"
+            ]
+        );
+        // 中正 9, 大同 7, 大安 10, 中山 9, 松山 8, 信義 11, in the Web's order
+        let homes = [(1, 9), (2, 7), (3, 10), (4, 9), (5, 8), (6, 11)];
         let home_of = homes
             .iter()
             .flat_map(|&(ring, n)| std::iter::repeat_n(ring, n))

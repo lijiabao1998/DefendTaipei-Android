@@ -1,7 +1,8 @@
 //! Offline, 200 m Web district tiles outside the historic hand-built core:
-//! 萬華 and, as on the Web, 中正 and 大同 (v24.33) and 大安 and 中山 (v24.34)
-//! next to it (`tools/bake_districts.py`). The same baked footprints drive rendering,
-//! collision and the paper map.
+//! 萬華 and, as on the Web, 中正 and 大同 (v24.33), 大安 and 中山 (v24.34) and
+//! 松山 and 信義 (v24.35) next to it (`tools/bake_districts.py`). The same baked
+//! footprints drive rendering, collision and the paper map. Since v24.35 a tile
+//! also has the woods of the hillsides and the pieces of 松山機場 on it.
 use super::data::{Seg, pip, road_w};
 use crate::sectors::{SECTORS, sector_of};
 use bevy::prelude::*;
@@ -10,7 +11,7 @@ use std::sync::OnceLock;
 
 /// The world: every baked district, out to whole tiles (`BOUNDS` in the bake).
 pub const MIN: Vec2 = Vec2::new(-2000.0, -5800.0);
-pub const MAX: Vec2 = Vec2::new(6800.0, 3800.0);
+pub const MAX: Vec2 = Vec2::new(9000.0, 3800.0);
 pub const TILE: f32 = 200.0;
 pub const GUARDS: usize = 5;
 pub const FIRST_ID: u32 = 100_000;
@@ -22,6 +23,19 @@ pub struct Tile {
     pub buildings: Vec<(u8, Vec<Vec2>)>,
     pub roads: Vec<Road>,
     pub parks: Vec<Vec<Vec2>>,
+    /// v24.35 the woods of the hillsides (四獸山, and those of 大安 and 中山)
+    pub woods: Vec<Vec<Vec2>>,
+    /// v24.35 the pieces of an airfield (松山機場) on this tile
+    pub air: Vec<(Air, Vec<Vec2>)>,
+}
+/// What a piece of an airfield is (the Web's `air.lawn`, `air.paved`, `air.marks`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Air {
+    Lawn,
+    /// runway, taxiways and aprons
+    Paved,
+    /// the runway's paint
+    Marks,
 }
 pub struct Road {
     pub a: Vec2,
@@ -118,6 +132,8 @@ type RawTile = (
     Vec<(u8, Vec<[f32; 2]>)>,
     Vec<([f32; 2], [f32; 2], String, String)>,
     Vec<Vec<[f32; 2]>>,
+    Vec<Vec<[f32; 2]>>,
+    Vec<(u8, Vec<[f32; 2]>)>,
 );
 fn ring(raw: Vec<[f32; 2]>) -> Vec<Vec2> {
     raw.into_iter().map(Vec2::from_array).collect()
@@ -139,7 +155,7 @@ impl Atlas {
         };
         // the loading bar: tiles first, then the posts (about a tenth)
         let total = raw.len() + raw.len() / 10;
-        for (n, (x, z, buildings, roads, parks)) in raw.into_iter().enumerate() {
+        for (n, (x, z, buildings, roads, parks, woods, air)) in raw.into_iter().enumerate() {
             crate::boot::world_part(n, total);
             let mut t = Tile::default();
             for (i, (floors, p)) in buildings.into_iter().enumerate() {
@@ -176,6 +192,11 @@ impl Atlas {
                 }
             }
             t.parks = parks.into_iter().map(ring).collect();
+            t.woods = woods.into_iter().map(ring).collect();
+            t.air = air
+                .into_iter()
+                .map(|(kind, p)| ([Air::Lawn, Air::Paved, Air::Marks][kind as usize], ring(p)))
+                .collect();
             city.tiles.insert((x, z), t);
         }
         for (&(x, z), tile) in &city.tiles {
