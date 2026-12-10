@@ -2,15 +2,16 @@
 //! tile is uploaded per frame. Static collision and campaign ownership outlive meshes.
 use super::{
     MapMaterials, MapStreaming, Mat, Parts,
-    data::pip,
-    districts::{self, Key, TILE},
+    data::{pip, seg_dist},
+    detail::Mulberry,
+    districts::{self, Air, Atlas, Key, TILE, Tile},
     occlusion::CutawayMaterials,
     spawn_parts_cutaway,
 };
 use crate::{
     geom::{self, MeshBuf},
     player::Player,
-    sectors::{CORE_MAX, CORE_MIN},
+    sectors::{CORE_MAX, CORE_MIN, in_core},
     survival::TRADE_SPOTS,
 };
 use bevy::{
@@ -164,6 +165,107 @@ fn stall(out: &mut Parts, p: Vec2, bright: bool) {
         0x8a5d3e,
     );
 }
+/// The Web's `seeded(key)` (district.ts): FNV-1a over the key, then mulberry32.
+fn seeded(key: &str) -> Mulberry {
+    Mulberry(
+        key.bytes()
+            .fold(2166136261u32, |h, c| (h ^ c as u32).wrapping_mul(16777619)),
+    )
+}
+/// How far `p` is from the edge of the nearest road of its tile or the tiles
+/// round it (district.ts `roadDist`: centre distance less half the width).
+fn road_gap(city: &Atlas, p: Vec2) -> f32 {
+    let (kx, kz) = districts::key(p, TILE);
+    let mut best = f32::MAX;
+    for x in kx - 1..=kx + 1 {
+        for z in kz - 1..=kz + 1 {
+            for r in city.tiles.get(&(x, z)).iter().flat_map(|t| &t.roads) {
+                best = best.min(seg_dist(p, r.a, r.b) - r.width * 0.5);
+            }
+        }
+    }
+    best
+}
+/// v24.35 the trees of a wood, as the Web plants them on a phone: 110 tries
+/// from the tile's own stream (`wood:<tile>`), off the paths, the parks and
+/// the houses; four in five a park tree (`Forest.park`), the rest shrubs.
+/// They are only drawn: like the parks' trees here, nothing walks into them.
+/// Returns how many were planted.
+fn plant_wood(out: &mut Parts, k: Key, t: &Tile, city: &Atlas) -> usize {
+    let mut planted = 0;
+    if t.woods.is_empty() {
+        return planted;
+    }
+    let mut r = seeded(&format!("wood:{}_{}", k.0, k.1));
+    let centre = origin(k) + TILE * 0.5;
+    let trunk = geom::cuboid(1., 1., 1.);
+    let crown = geom::sphere(1., 6, 4);
+    for _ in 0..110 {
+        let p = centre + Vec2::new(r.f() - 0.5, r.f() - 0.5) * TILE;
+        let v = r.f();
+        if in_core(p) || !t.woods.iter().any(|w| pip(p, w)) {
+            continue;
+        }
+        if road_gap(city, p) < 1.6 || t.parks.iter().any(|q| pip(p, q)) || city.inside_building(p) {
+            continue;
+        }
+        planted += 1;
+        let shade = |c: u32, tint: f32| {
+            let [r, g, b, a] = geom::hex(c);
+            [r * tint, g * tint, b * tint, a]
+        };
+        if v < 0.8 {
+            // trees.ts `parkKind`
+            let u = r.f();
+            let (banyan, palm, green) = match u {
+                u if u < 0.22 => (true, false, 0x3f6140),
+                u if u < 0.42 => (false, false, 0x4e6d3f),
+                u if u < 0.54 => (false, true, 0x5b7a3c),
+                u if u < 0.68 => (false, false, 0x47683d),
+                u if u < 0.82 => (false, false, if r.f() < 0.6 { 0x8f8a42 } else { 0x557040 }),
+                u if u < 0.91 => (false, false, 0x4c6b3a),
+                _ => (false, false, 0x3d5e3a),
+            };
+            let _turn = r.f();
+            let size = if banyan {
+                1. + r.f() * 0.5
+            } else {
+                0.85 + r.f() * 0.35
+            };
+            let tint = 0.85 + r.f() * 0.25;
+            let (height, width, radius) = match (banyan, palm) {
+                (true, _) => (4.2, 0.7, 3.0),
+                (_, true) => (6.0, 0.25, 1.4),
+                _ => (3.6, 0.35, 2.1),
+            };
+            let h = height * size;
+            out.add(
+                Mat::VCol,
+                &trunk,
+                geom::at(p.x, h * 0.5, p.y) * Mat4::from_scale(Vec3::new(width, h, width)),
+                geom::hex(0x685644),
+            );
+            out.add(
+                Mat::VCol,
+                &crown,
+                geom::at(p.x, h + radius * size * 0.2, p.y)
+                    * Mat4::from_scale(Vec3::splat(radius * size)),
+                shade(green, tint),
+            );
+        } else {
+            let _turn = r.f();
+            let size = 0.9 + r.f() * 0.8;
+            let tint = 0.8 + r.f() * 0.3;
+            out.add(
+                Mat::VCol,
+                &crown,
+                geom::at(p.x, 0.45 * size, p.y) * Mat4::from_scale(Vec3::new(0.9, 0.6, 0.9) * size),
+                shade(0x4d6b3c, tint),
+            );
+        }
+    }
+    planted
+}
 fn build(k: Key) -> Parts {
     let city = districts::atlas();
     let mut out = Parts::default();
@@ -175,6 +277,22 @@ fn build(k: Key) -> Parts {
         .map_uv(|_, p| [p[0] / 8., p[2] / 8.]);
     out.get(Mat::Ground).append(ground);
     if let Some(t) = city.tiles.get(&k) {
+        // v24.35 woodland under the parks; an airfield's lawn, the paving over
+        // it and the runway's paint on that (district.ts `woodMat`, `lawnMat`,
+        // `pavedMat`, `paintMat`)
+        for wood in &t.woods {
+            out.get(Mat::VCol)
+                .append(cap(wood, -0.03).tinted(geom::hex(0x486438)));
+        }
+        for (piece, p) in &t.air {
+            let (colour, y) = match piece {
+                Air::Lawn => (0x6d8a4c, -0.024),
+                Air::Paved => (0x47494d, -0.018),
+                Air::Marks => (0xd9d7cf, -0.012),
+            };
+            out.get(Mat::VCol)
+                .append(cap(p, y).tinted(geom::hex(colour)));
+        }
         for park in &t.parks {
             out.get(Mat::VCol)
                 .append(cap(park, 0.008).tinted(geom::hex(0x718663)));
@@ -184,6 +302,8 @@ fn build(k: Key) -> Parts {
                     let p = lo + Vec2::new(x as f32 * 25. + 13., z as f32 * 25. + 8.);
                     if pip(p, park)
                         && !city.inside_building(p)
+                        // nothing is planted on an airfield
+                        && !t.air.iter().any(|(_, a)| pip(p, a))
                         && t.roads
                             .iter()
                             .all(|r| super::data::seg_dist(p, r.a, r.b) > r.width * 0.5 + 2.)
@@ -199,6 +319,7 @@ fn build(k: Key) -> Parts {
                 }
             }
         }
+        plant_wood(&mut out, k, t, city);
         for r in &t.roads {
             let dir = (r.b - r.a).normalize_or_zero();
             let n = Vec2::new(-dir.y, dir.x);
@@ -265,4 +386,51 @@ fn build(k: Key) -> Parts {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_hillsides_are_woods_with_trees_and_the_airfield_is_paved() {
+        let city = districts::atlas();
+        // 象山 (district.ts check: the tile the player stands in has 25 trees or more)
+        let k = districts::key(Vec2::new(7100.0, 1700.0), TILE);
+        let t = &city.tiles[&k];
+        assert!(!t.woods.is_empty());
+        let planted = plant_wood(&mut Parts::default(), k, t, city);
+        assert!(planted >= 25, "{planted}");
+        // the same tile plants the same trees
+        assert_eq!(plant_wood(&mut Parts::default(), k, t, city), planted);
+        // the hillsides of 大安 and 中山 too
+        for (zh, n) in [("大安區", 1), ("中山區", 1), ("信義區", 50)] {
+            let ring = districts::rings().iter().find(|d| d.zh == zh).unwrap();
+            let woods = city
+                .tiles
+                .values()
+                .flat_map(|t| &t.woods)
+                .filter(|w| ring.contains(w.iter().copied().sum::<Vec2>() / w.len() as f32))
+                .count();
+            assert!(woods >= n, "{zh}: {woods}");
+        }
+        // 松山機場: paving (a 2.6 km runway alone is 156,000 m²), paint and lawns,
+        // and no wood on it
+        let area = |kind: Air| -> f32 {
+            city.tiles
+                .values()
+                .flat_map(|t| &t.air)
+                .filter(|(a, _)| *a == kind)
+                .map(|(_, p)| geom::signed_area(p).abs())
+                .sum()
+        };
+        assert!(area(Air::Paved) > 150_000.0, "{}", area(Air::Paved));
+        assert!(area(Air::Marks) > 1_000.0 && area(Air::Lawn) > 100_000.0);
+        for t in city.tiles.values().filter(|t| !t.air.is_empty()) {
+            for w in &t.woods {
+                let mid = w.iter().copied().sum::<Vec2>() / w.len() as f32;
+                assert!(!t.air.iter().any(|(_, a)| pip(mid, a)));
+            }
+        }
+    }
 }

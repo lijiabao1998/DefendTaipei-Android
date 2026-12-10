@@ -1,17 +1,19 @@
 """Bake the offline outer district tiles from the Web game's ODbL district tiles.
 
 萬華 outside the hand-built core, and the districts the Web added next to it
-(v24.33: 中正區 and 大同區; v24.34: 大安區 and 中山區). A tile keeps the
-buildings whose centre lies in one of those districts and the road and park
-pieces whose middle does.
+(v24.33: 中正區 and 大同區; v24.34: 大安區 and 中山區; v24.35: 松山區 and 信義區).
+A tile keeps the buildings whose centre lies in one of those districts and the
+road, park and wood pieces whose middle does, and the pieces of 松山機場 (its
+lawns, paving and runway paint, v24.35) that lie on it.
 
 Each bake only appends, as the Web's `expand.mjs` does. The first bake cut a
 box out of 萬華 (`FIRST_BOX`): everything it took is taken again first and in
 the same order. Then what the box had cut off (萬華's north tip by 西門, its
 south and east edges) and 中正 and 大同, exactly as the bake of v24.33 read
-them (its world, `BOUNDS_33`). Then 大安 and 中山. So every tile starts with
-exactly what it had: the street supplies, posts and caches the game derives
-from them stay where they were.
+them (its world, `BOUNDS_33`). Then 大安 and 中山 (`BOUNDS_34`), then 松山 and
+信義. So every tile starts with exactly what it had: the street supplies, posts
+and caches the game derives from them stay where they were. The woods and the
+airfield come after a tile's buildings, roads and parks, in fields of their own.
 
 Writes the tiles and, next to them, the district boundaries (`district-rings.json`).
 """
@@ -27,13 +29,16 @@ PREFIX = "public/data/district/"
 SIZE = 200
 # The districts baked, in the Web index's order, with their English names.
 DISTRICTS = {"萬華區": "Wanhua", "中正區": "Zhongzheng", "大同區": "Datong",
-             "大安區": "Da'an", "中山區": "Zhongshan"}
+             "大安區": "Da'an", "中山區": "Zhongshan", "松山區": "Songshan", "信義區": "Xinyi"}
 # The districts each bake added, in order (the first is 萬華 outside FIRST_BOX).
-ADDED = (("萬華區", "中正區", "大同區"), ("大安區", "中山區"))
+ADDED = (("萬華區", "中正區", "大同區"), ("大安區", "中山區"), ("松山區", "信義區"))
 # The world: every chosen ring, out to whole tiles. Mirrors `districts::MIN` / `MAX`.
-BOUNDS = (-2000, -5800, 6800, 3800)
-# The world of the v24.33 bake (萬華, 中正, 大同): the tiles it read.
+BOUNDS = (-2000, -5800, 9000, 3800)
+# The world of each bake before (v24.33: 萬華, 中正, 大同; v24.34: and 大安, 中山): the tiles it read.
 BOUNDS_33 = (-2000, -4400, 3600, 3600)
+BOUNDS_34 = (-2000, -5800, 6800, 3800)
+# What an airfield's pieces are, in the tiles' `a` field.
+AIR = ("lawn", "paved", "marks")
 # The first bake's box and the source tiles it read (x -11..4, z -5..15).
 FIRST_BOX = (-1800, -600, 600, 2800)
 FIRST_KEYS = ((-11, 4), (-5, 15))
@@ -88,6 +93,8 @@ def main(repo, dest):
     by_name = dict(zip(names, rings))
     for r in (by_name[n] for n in ADDED[0]):
         assert all(inside(p, BOUNDS_33) for p in r), "a v24.33 district leaves BOUNDS_33"
+    for r in (by_name[n] for n in ADDED[1]):
+        assert all(inside(p, BOUNDS_34) for p in r), "a v24.34 district leaves BOUNDS_34"
 
     def within(added):
         chosen = [by_name[n] for n in added]
@@ -114,7 +121,7 @@ def main(repo, dest):
         sources[k] = json.loads(out[head + 1:head + 1 + int(size)])
         at = head + 2 + int(size)
 
-    tiles = defaultdict(lambda: {"b": [], "r": [], "p": []})
+    tiles = defaultdict(lambda: {"b": [], "r": [], "p": [], "w": [], "a": []})
     unique_roads, unique_buildings = set(), set()
     bx = list(range(BOUNDS[0], BOUNDS[2] + 1, SIZE))
     bz = list(range(BOUNDS[1], BOUNDS[3] + 1, SIZE))
@@ -166,7 +173,7 @@ def main(repo, dest):
                 road(a, b, r["t"], r.get("n", ""), lambda m: inside(m, FIRST_BOX))
     first_counts = {k: (len(t["b"]), len(t["r"])) for k, t in tiles.items()}
     # Then each later bake's districts, appended: the v24.33 one over the tiles it read.
-    for added, box in zip(ADDED, (BOUNDS_33, BOUNDS)):
+    for added, box in zip(ADDED, (BOUNDS_33, BOUNDS_34, BOUNDS)):
         keep = within(added)
         for k in sorted(k for k in sources if read(k, box)):
             data = sources[k]
@@ -183,25 +190,46 @@ def main(repo, dest):
     # bake's pieces are appended after the last one's.
     def first_parks(mid):
         return inside(mid, FIRST_BOX) or within(ADDED[0])(mid)
-    for keep in (first_parks, lambda mid: not first_parks(mid) and within(ADDED[1])(mid)):
-        for park in index["park"]:
-            poly = park["p"]
-            if len(poly) < 3:
+
+    def cut(poly, keep):
+        """The pieces of a polygon in each cell between the core and tile seams, by cell."""
+        border = [min(p[0] for p in poly), min(p[1] for p in poly),
+                  max(p[0] for p in poly), max(p[1] for p in poly)]
+        for x, x1 in zip(xs, xs[1:]):
+            if border[2] <= x or border[0] >= x1:
                 continue
-            border = [min(p[0] for p in poly), min(p[1] for p in poly),
-                      max(p[0] for p in poly), max(p[1] for p in poly)]
-            # Split polygons at the core and tile seams. Only the owning tile draws them.
-            for x, x1 in zip(xs, xs[1:]):
-                if border[2] <= x or border[0] >= x1:
+            for z, z1 in zip(zs, zs[1:]):
+                mid = ((x + x1) / 2, (z + z1) / 2)
+                if inside(mid, CORE) or border[3] <= z or border[1] >= z1 or not keep(mid):
                     continue
-                for z, z1 in zip(zs, zs[1:]):
-                    mid = ((x + x1) / 2, (z + z1) / 2)
-                    if inside(mid, CORE) or border[3] <= z or border[1] >= z1 or not keep(mid):
-                        continue
-                    p = clip(clip(clip(clip(poly, 0, x, 1), 0, x1, -1), 1, z, 1), 1, z1, -1)
-                    if len(set(p)) >= 3:
-                        tiles[tile(mid)]["p"].append(p)
-    output = [[x, z, d["b"], d["r"], d["p"]] for (x, z), d in sorted(tiles.items())]
+                p = clip(clip(clip(clip(poly, 0, x, 1), 0, x1, -1), 1, z, 1), 1, z1, -1)
+                if len(set(p)) >= 3:
+                    yield tile(mid), p
+    passes = [first_parks]
+    for added in ADDED[1:]:
+        passes.append(lambda mid, done=tuple(passes), keep=within(added):
+                      not any(f(mid) for f in done) and keep(mid))
+    for keep in passes:
+        for park in index["park"]:
+            if len(park["p"]) >= 3:
+                # Only the owning tile draws a piece.
+                for k, p in cut(park["p"], keep):
+                    tiles[k]["p"].append(p)
+    # The woods (v24.35; cut into the source tiles since v24.36): a piece whose middle is in one
+    # of the districts, in the order of the source tiles.
+    kept = within(DISTRICTS)
+    for k in sorted(sources):
+        for w in sources[k].get("w", []):
+            w = [point(v) for v in w]
+            if len(set(w)) >= 3 and kept(centre(w)) and not inside(centre(w), CORE):
+                tiles[tile(centre(w))]["w"].append(w)
+    # 松山機場: its lawns, what is paved and the runway's paint, whole, wherever it lies.
+    for kind, name in enumerate(AIR):
+        for poly in index["air"][name]:
+            if len(poly) >= 3:
+                for k, p in cut([point(v) for v in poly], lambda mid: True):
+                    tiles[k]["a"].append([kind, p])
+    output = [[x, z, d["b"], d["r"], d["p"], d["w"], d["a"]] for (x, z), d in sorted(tiles.items())]
     dest.write_text(json.dumps(output, ensure_ascii=False, separators=(",", ":")) + "\n",
                     encoding="utf-8", newline="\n")
     rings_out = [{"zh": n, "en": DISTRICTS[n], "ring": [point(p) for p in r]}

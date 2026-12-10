@@ -216,8 +216,8 @@ fn every_street_has_something_for_the_loading_screen_to_wait_for() {
             }
         }
     }
-    // the five districts are about 47 km², a point every 50 m
-    assert!(checked > 15_000, "{checked}");
+    // the seven districts are about 65 km², a point every 50 m
+    assert!(checked > 24_000, "{checked}");
 }
 
 #[test]
@@ -278,6 +278,40 @@ fn zhongzheng_and_datong_keep_their_guards_and_crates() {
                 .all(|p| home.contains(p.at)),
             "{}",
             sector.zh
+        );
+    }
+}
+
+#[test]
+fn daan_and_zhongshan_keep_their_guards_and_crates() {
+    // Written by the build before 松山 and 信義 joined (`f244e26`): every
+    // post, supply box and street crate stays where it was.
+    let old: OldLayout = serde_json::from_str(include_str!(
+        "../../tests/fixtures/outer-layout-daan-zhongshan.json"
+    ))
+    .unwrap();
+    let city = atlas();
+    assert_eq!(old.posts.len(), 44 * GUARDS);
+    for (id, at) in &old.posts {
+        let post = &city.posts[(id - FIRST_ID) as usize];
+        assert_eq!((post.id, post.at.to_array()), (*id, *at));
+    }
+    for &(i, at) in &old.caches {
+        assert!(
+            city.caches.contains(&(i, Vec2::from_array(at))),
+            "cache {i}"
+        );
+    }
+    for (id, at, kind) in &old.supplies {
+        let site = city
+            .street_supplies
+            .iter()
+            .find(|s| &s.id == id)
+            .unwrap_or_else(|| panic!("{id} is gone"));
+        assert_eq!(
+            (site.at.to_array(), site.kind),
+            (*at, kind.as_str()),
+            "{id}"
         );
     }
 }
