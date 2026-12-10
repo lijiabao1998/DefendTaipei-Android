@@ -11,9 +11,9 @@
 //! The nine outer districts each have five permanent roster entries. Their street
 //! entities stream near the player; an unloaded post still counts as occupied.
 //!
-//! v24.33 中正 and 大同: sixteen more areas, held and taken back the same way,
-//! but not part of the campaign. Its count, the counteroffensive and the
-//! ending are about 萬華's fifteen ([`NSEC`]).
+//! v24.33 中正 and 大同, v24.34 大安 and 中山: thirty-five more areas, held
+//! and taken back the same way, but not part of the campaign. Its count, the
+//! counteroffensive and the ending are about 萬華's fifteen ([`NSEC`]).
 
 use bevy::prelude::*;
 
@@ -54,8 +54,8 @@ const fn s(zh: &'static str, en: &'static str, x: f32, z: f32) -> Sector {
 pub const NSEC: usize = 15;
 
 /// Every area in the Web order: the campaign's fifteen (`SECTORS[0..NSEC]`),
-/// then v24.33's 中正 and 大同.
-pub const SECTORS: [Sector; 31] = [
+/// then v24.33's 中正 and 大同 and v24.34's 大安 and 中山.
+pub const SECTORS: [Sector; 50] = [
     s("西門町", "Ximending", 330.0, -230.0),
     s("中華路", "Zhonghua Road", 420.0, 260.0),
     s("康定路", "Kangding Road", -40.0, 60.0),
@@ -89,6 +89,27 @@ pub const SECTORS: [Sector; 31] = [
     s("民權西路", "Minquan West Road", 1650.0, -2420.0),
     s("大橋頭", "Daqiaotou", 980.0, -2450.0),
     s("大龍峒", "Dalongdong", 1340.0, -3500.0),
+    // v24.34 大安區
+    s("永康街", "Yongkang Street", 2700.0, 900.0),
+    s("大安森林公園", "Forest Park", 3250.0, 1050.0),
+    s("師大路", "Shida Road", 2500.0, 1750.0),
+    s("溫州街", "Wenzhou Street", 3000.0, 2350.0),
+    s("光華", "Guanghua", 3050.0, -150.0),
+    s("東區", "East District", 4400.0, -50.0),
+    s("敦南", "Dunnan", 4700.0, 700.0),
+    s("復興南路", "Fuxing South Road", 4080.0, 1650.0),
+    s("通化街", "Tonghua Street", 5100.0, 1000.0),
+    s("六張犁", "Liuzhangli", 5050.0, 1900.0),
+    // v24.34 中山區
+    s("條通", "Tiaotong", 2100.0, -950.0),
+    s("晴光", "Qingguang", 1950.0, -2500.0),
+    s("松江路", "Songjiang Road", 3030.0, -1200.0),
+    s("行天宮", "Xingtian Temple", 3040.0, -2050.0),
+    s("遼寧街", "Liaoning Street", 4000.0, -950.0),
+    s("民生東路", "Minsheng East Road", 4150.0, -2200.0),
+    s("濱江", "Binjiang", 3400.0, -3000.0),
+    s("大直", "Dazhi", 4480.0, -4300.0),
+    s("劍南", "Jiannan", 5300.0, -4850.0),
 ];
 
 /// Is this one of the campaign's areas taken back (by its name)?
@@ -123,7 +144,8 @@ pub fn in_extra(p: Vec2) -> bool {
             .any(|d| d.contains(p))
 }
 
-/// `sectorOf`: a point in 中正 or 大同 belongs to the nearest of their areas;
+/// `sectorOf`: a point in 中正, 大同, 大安 or 中山 belongs to the nearest of
+/// their areas (the Web's second set: a point of 中正 can be 永康街's);
 /// anywhere else (萬華, and land outside every district) to the nearest of
 /// the campaign's.
 pub fn sector_of(p: Vec2) -> usize {
@@ -159,7 +181,7 @@ pub struct SectorCount {
 }
 
 /// What the HUD shows about the area the player stands in.
-#[derive(Resource, Default, Clone, Debug, PartialEq)]
+#[derive(Resource, Clone, Debug, PartialEq)]
 pub struct SectorStatus {
     pub here: usize,
     pub reclaimed_here: bool,
@@ -168,6 +190,19 @@ pub struct SectorStatus {
     /// Areas of the other districts taken back (the HUD's 外區).
     pub beyond: usize,
     pub counts: [SectorCount; SECTORS.len()],
+}
+
+// (derived `Default` stops at arrays of 32)
+impl Default for SectorStatus {
+    fn default() -> Self {
+        Self {
+            here: 0,
+            reclaimed_here: false,
+            reclaimed: 0,
+            beyond: 0,
+            counts: [SectorCount::default(); SECTORS.len()],
+        }
+    }
 }
 
 impl SectorStatus {
@@ -554,12 +589,19 @@ mod tests {
     }
 
     #[test]
-    fn zhongzheng_and_datong_areas_are_kept_apart_from_the_campaign() {
+    fn the_added_districts_areas_are_kept_apart_from_the_campaign() {
         let rings = crate::map::districts::rings();
         let names: Vec<_> = rings.iter().map(|d| d.zh).collect();
-        assert_eq!(names, ["萬華區", "中正區", "大同區"]);
+        assert_eq!(names, ["萬華區", "中正區", "大同區", "大安區", "中山區"]);
+        // 中正 9, 大同 7, 大安 10, 中山 9, in the Web's order
+        let homes = [(1, 9), (2, 7), (3, 10), (4, 9)];
+        let home_of = homes
+            .iter()
+            .flat_map(|&(ring, n)| std::iter::repeat_n(ring, n))
+            .collect::<Vec<_>>();
+        assert_eq!(home_of.len(), SECTORS.len() - NSEC);
         for (i, sector) in SECTORS.iter().enumerate().skip(NSEC) {
-            let home = if i < NSEC + 9 { 1 } else { 2 };
+            let home = home_of[i - NSEC];
             assert!(rings[home].contains(sector.at), "{}", sector.zh);
             assert!(in_extra(sector.at) && outer_sector(i), "{}", sector.zh);
             assert_eq!(sector_of(sector.at), i, "{}", sector.zh);

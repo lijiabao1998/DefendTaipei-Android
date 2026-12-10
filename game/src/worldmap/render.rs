@@ -31,7 +31,8 @@ struct RenderKey {
     player: IVec2,
     heading: i32,
     progress_tick: u32,
-    held: u32,
+    /// which areas are taken back, in `SECTORS` order
+    held: Vec<bool>,
     home: Vec2,
     evac: Option<Vec2>,
     toggle: ScreenRect,
@@ -138,18 +139,12 @@ pub(super) fn render(
         open: open.0,
         viewport,
         language: *lang,
-        held: if open.0 {
-            campaign.as_deref().map_or(0, |c| {
-                crate::sectors::SECTORS
-                    .iter()
-                    .enumerate()
-                    .fold(0, |mask, (i, s)| {
-                        const _: () = assert!(crate::sectors::SECTORS.len() <= 32);
-                        mask | (u32::from(c.reclaimed.iter().any(|n| n == s.zh)) << i)
-                    })
-            })
-        } else {
-            0
+        held: match campaign.as_deref() {
+            Some(c) if open.0 => crate::sectors::SECTORS
+                .iter()
+                .map(|s| c.reclaimed.iter().any(|n| n == s.zh))
+                .collect(),
+            _ => vec![],
         },
         revision: if open.0 { view.revision } else { 0 },
         player: if open.0 {
@@ -226,7 +221,7 @@ pub(super) fn render(
         heading,
         key.home,
         key.evac,
-        key.held,
+        &key.held,
         *lang,
     );
     let image = canvas.to_image(true, false);
@@ -415,7 +410,7 @@ fn draw_paper(
     heading: f32,
     home: Vec2,
     evac: Option<Vec2>,
-    held: u32,
+    held: &[bool],
     lang: Language,
 ) -> (Canvas, Vec<Label>) {
     let ratio = (1000.0 / rect.width()).min(800.0 / rect.height()).min(1.0);
@@ -679,7 +674,7 @@ fn draw_paper(
         if !progress.explored(at) {
             continue;
         }
-        let ours = held & (1 << i) != 0;
+        let ours = held.get(i).copied().unwrap_or(false);
         let status = if ours {
             tr(lang, "已奪回", "Reclaimed")
         } else {
@@ -1020,7 +1015,7 @@ mod tests {
                 heading,
                 home,
                 None,
-                0,
+                &[],
                 Language::ZhTw,
             );
             let pointer = PlayerPointer::new(view.screen(home, rect), heading);
@@ -1055,7 +1050,7 @@ mod tests {
     }
 
     #[test]
-    fn the_whole_map_shows_the_three_districts_and_their_boundaries() {
+    fn the_whole_map_shows_the_five_districts_and_their_boundaries() {
         let data = crate::map::world();
         let rect = map_layout(Vec2::new(390.0, 844.0)).content;
         let mut view = MapView::default();
@@ -1086,11 +1081,11 @@ mod tests {
             0.0,
             walk[0],
             None,
-            0,
+            &[],
             Language::ZhTw,
         );
         eprintln!("the whole map drawn in {:?}", start.elapsed());
-        for name in ["萬華區", "中正區", "大同區"] {
+        for name in ["萬華區", "中正區", "大同區", "大安區", "中山區"] {
             assert!(labels.iter().any(|l| l.copy == name), "{name}");
         }
         // the dashes along 中正's boundary, away from the markers

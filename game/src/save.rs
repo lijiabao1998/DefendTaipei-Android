@@ -211,7 +211,7 @@ impl SaveFile {
             || campaign.news_i > PRO_NEWS.len()
             || !finite_range(campaign.notice_t, 0.0, 3600.0)
             || campaign.notice.len() > 16_384
-            // v24.33 every area counts here, 中正 and 大同 included
+            // v24.33 every area counts here, the added districts' included
             || campaign.reclaimed.len() > SECTORS.len()
             || campaign.reclaim_at.len() > SECTORS.len()
             || campaign.reclaim_at.iter().any(|(name, p)| {
