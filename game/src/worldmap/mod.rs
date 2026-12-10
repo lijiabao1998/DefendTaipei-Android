@@ -25,28 +25,62 @@ use crate::player::Player;
 use crate::save::SaveGame;
 use crate::ui::{ConsumedPresses, PauseOpen, UiModal};
 
-// Fixed world-space grid, independent of screen size, pan or zoom. Keeping the
-// origin/cell size stable makes old exploration meaningful after an app update.
-pub const GRID_W: usize = 240;
-pub const GRID_H: usize = 340;
+// Fixed world-space grid, independent of screen size, pan or zoom. A cell
+// keeps the id it was saved with when the map grows, so old exploration
+// stays where it was after an app update.
+pub const GRID_W: usize = 560;
+pub const GRID_H: usize = 800;
 pub const CELL: f32 = 10.0;
 pub const ORIGIN: Vec2 = crate::map::districts::MIN;
 // IDs 0..11200 were serialized with the Wave 6 origin (-560,-500).
 const OUTER_BASE: u32 = 65536;
+// v24.3x 萬華's tiles: a 240 × 340 grid from (-1800,-600), ids from OUTER_BASE.
+const WANHUA_ORIGIN: Vec2 = Vec2::new(-1800.0, -600.0);
+const WANHUA_W: usize = 240;
+const WANHUA_H: usize = 340;
+// v24.33 中正 and 大同: the rest of the grid, ids from WIDE_BASE.
+const WIDE_BASE: u32 = 1 << 20;
+const _: () = assert!(OUTER_BASE as usize + WANHUA_W * WANHUA_H < WIDE_BASE as usize);
+const _: () = assert!(WIDE_BASE as usize + GRID_W * GRID_H < u32::MAX as usize);
+/// The cell where the Wanhua grid started in this grid.
+const WANHUA_AT: (usize, usize) = (
+    ((WANHUA_ORIGIN.x - ORIGIN.x) / CELL) as usize,
+    ((WANHUA_ORIGIN.y - ORIGIN.y) / CELL) as usize,
+);
 fn cell_id(x: usize, y: usize) -> u32 {
-    if (124..236).contains(&x) && (10..110).contains(&y) {
-        ((y - 10) * 112 + x - 124) as u32
+    let (wx, wy) = (x.wrapping_sub(WANHUA_AT.0), y.wrapping_sub(WANHUA_AT.1));
+    if (124..236).contains(&wx) && (10..110).contains(&wy) {
+        ((wy - 10) * 112 + wx - 124) as u32
+    } else if wx < WANHUA_W && wy < WANHUA_H {
+        OUTER_BASE + (wy * WANHUA_W + wx) as u32
     } else {
-        OUTER_BASE + (y * GRID_W + x) as u32
+        WIDE_BASE + (y * GRID_W + x) as u32
     }
 }
 fn valid_id(id: u32) -> bool {
     if id < 11200 {
         return true;
     }
-    id.checked_sub(OUTER_BASE).is_some_and(|v| {
-        (v as usize) < GRID_W * GRID_H && cell_id(v as usize % GRID_W, v as usize / GRID_W) == id
-    })
+    let back = |v: u32, w: usize, at: (usize, usize)| {
+        cell_id(v as usize % w + at.0, v as usize / w + at.1) == id
+    };
+    if let Some(v) = id.checked_sub(WIDE_BASE) {
+        return (v as usize) < GRID_W * GRID_H && back(v, GRID_W, (0, 0));
+    }
+    id.checked_sub(OUTER_BASE)
+        .is_some_and(|v| (v as usize) < WANHUA_W * WANHUA_H && back(v, WANHUA_W, WANHUA_AT))
+}
+/// The cell a saved id stands for (the inverse of [`cell_id`]).
+fn cell_at(id: u32) -> Option<(usize, usize)> {
+    let id = id as usize;
+    if id < 11200 {
+        return Some((id % 112 + 124 + WANHUA_AT.0, id / 112 + 10 + WANHUA_AT.1));
+    }
+    if let Some(v) = id.checked_sub(WIDE_BASE as usize) {
+        return (v < GRID_W * GRID_H).then_some((v % GRID_W, v / GRID_W));
+    }
+    let v = id.checked_sub(OUTER_BASE as usize)?;
+    (v < WANHUA_W * WANHUA_H).then_some((v % WANHUA_W + WANHUA_AT.0, v / WANHUA_W + WANHUA_AT.1))
 }
 pub const MAX_NOTES: usize = 128;
 const REVEAL_RADIUS: f32 = 38.0;
@@ -86,6 +120,16 @@ impl MapProgress {
 
     pub fn explored(&self, p: Vec2) -> bool {
         cell_of(p).is_some_and(|(x, y)| self.revealed.contains(&cell_id(x, y)))
+    }
+
+    /// The explored cells as a flat `GRID_W × GRID_H` grid, for drawing the
+    /// whole city at once without a set lookup per cell.
+    pub(crate) fn grid(&self) -> Vec<bool> {
+        let mut grid = vec![false; GRID_W * GRID_H];
+        for (x, y) in self.revealed.iter().filter_map(|&id| cell_at(id)) {
+            grid[y * GRID_W + x] = true;
+        }
+        grid
     }
 
     /// Always reveal the cell containing the player, including at cell edges.
@@ -804,6 +848,43 @@ fn input(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_cell_has_one_id_and_saved_ids_keep_their_place() {
+        let mut seen = std::collections::HashSet::new();
+        for y in 0..GRID_H {
+            for x in 0..GRID_W {
+                let id = cell_id(x, y);
+                assert!(valid_id(id) && seen.insert(id), "cell {x},{y}");
+                assert_eq!(cell_at(id), Some((x, y)));
+            }
+        }
+        let centre = |id: u32| {
+            let (x, y) = cell_at(id).unwrap();
+            ORIGIN + Vec2::new(x as f32 + 0.5, y as f32 + 0.5) * CELL
+        };
+        // Wave 6: id 0 was the cell at (-560,-500) from the core's own origin.
+        assert_eq!(centre(0), Vec2::new(-555.0, -495.0));
+        assert_eq!(centre(11199), Vec2::new(555.0, 495.0));
+        // v24.3x: ids from 65536 counted 240 cells a row from (-1800,-600).
+        assert_eq!(centre(OUTER_BASE), Vec2::new(-1795.0, -595.0));
+        assert_eq!(
+            centre(OUTER_BASE + 339 * 240 + 239),
+            Vec2::new(595.0, 2795.0)
+        );
+        // between the two old ranges, and past the end, nothing
+        for id in [11200, 65535, OUTER_BASE + 240 * 340, WIDE_BASE - 1] {
+            assert!(!valid_id(id) && cell_at(id).is_none(), "{id}");
+        }
+        // 中正 (台北車站) and 大同 (大稻埕) are on the map now
+        let mut p = MapProgress::default();
+        for at in [Vec2::new(1450.0, -560.0), Vec2::new(700.0, -1820.0)] {
+            assert!(p.reveal(at, 38.0) && p.explored(at));
+        }
+        assert!(p.revealed.iter().all(|&id| id >= WIDE_BASE) && p.validate());
+        let grid = p.grid();
+        assert_eq!(grid.iter().filter(|&&v| v).count(), p.revealed.len());
+    }
 
     #[test]
     fn discovery_covers_the_containing_cell_and_is_monotonic() {

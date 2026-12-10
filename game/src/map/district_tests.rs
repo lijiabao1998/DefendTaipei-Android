@@ -135,3 +135,82 @@ fn walk_and_cycle_from_the_core_to_dongyuan_market_and_back() {
         }
     }
 }
+
+#[test]
+fn the_first_bakes_posts_caches_and_supplies_stay_where_they_were() {
+    // Written by the build before 中正 and 大同 joined (萬華's box only). The
+    // bake keeps that box's tiles as they were, so a save's dead guards and
+    // emptied crates still mean the same ones.
+    #[derive(serde::Deserialize)]
+    struct Old {
+        posts: Vec<(u32, [f32; 2])>,
+        caches: Vec<(usize, [f32; 2])>,
+        supplies: Vec<(String, [f32; 2], String)>,
+    }
+    let old: Old = serde_json::from_str(include_str!(
+        "../../tests/fixtures/outer-layout-wanhua.json"
+    ))
+    .unwrap();
+    let city = atlas();
+    assert_eq!(old.posts.len(), 9 * GUARDS);
+    for (id, at) in &old.posts {
+        let post = &city.posts[(id - FIRST_ID) as usize];
+        assert_eq!((post.id, post.at.to_array()), (*id, *at));
+    }
+    for &(i, at) in &old.caches {
+        assert!(
+            city.caches.contains(&(i, Vec2::from_array(at))),
+            "cache {i}"
+        );
+    }
+    for (id, at, kind) in &old.supplies {
+        let site = city
+            .street_supplies
+            .iter()
+            .find(|s| &s.id == id)
+            .unwrap_or_else(|| panic!("{id} is gone"));
+        assert_eq!(
+            (site.at.to_array(), site.kind),
+            (*at, kind.as_str()),
+            "{id}"
+        );
+    }
+    // and the new districts have their own guards, after 萬華's
+    assert_eq!(city.posts.len(), (SECTORS.len() - 6) * GUARDS);
+    assert!(city.street_supplies.len() > old.supplies.len());
+}
+
+#[test]
+fn every_street_has_something_for_the_loading_screen_to_wait_for() {
+    // Continue and a departure keep the loading screen up until the streets
+    // near the survivor are on screen. With nothing wanted it would stay up for
+    // ever, and past the hand-built map (萬華's outer areas, most of 中正 and 大同)
+    // there are no chunks: the outer tiles are what it waits for there.
+    let (chunks, tiles) = (
+        super::Streamer::default(),
+        super::district_view::Resident::default(),
+    );
+    let wanted = |p: Vec2| {
+        (
+            super::near_counts(&chunks, p).1,
+            super::district_view::near_counts(&tiles, p, super::NEAR_R).1,
+        )
+    };
+    assert_eq!(
+        wanted(Vec2::new(1457.5, -562.2)).0,
+        0,
+        "台北車站 has no chunks"
+    );
+    let mut checked = 0;
+    for x in (0..112).map(|i| MIN.x + 25.0 + i as f32 * 50.0) {
+        for z in (0..160).map(|i| MIN.y + 25.0 + i as f32 * 50.0) {
+            let p = Vec2::new(x, z);
+            if crate::sectors::in_core(p) || rings().iter().any(|d| d.contains(p)) {
+                let (near_chunks, near_tiles) = wanted(p);
+                assert!(near_chunks + near_tiles > 0, "nothing to wait for at {p}");
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 5000, "{checked}");
+}

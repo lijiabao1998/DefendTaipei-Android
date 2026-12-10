@@ -149,6 +149,6 @@ Each file is dedicated to the public domain under [CC0 1.0](https://creativecomm
 
 Media total: 247,513 bytes (about 242 KiB), mono OGG Vorbis.
 
-## Outer Wanhua district tiles
+## Outer district tiles (萬華, 中正, 大同)
 
-Roads, parks and building footprints in `data/wanhua-districts.json` derive from © OpenStreetMap contributors under ODbL 1.0 via the [pinned Web data](https://github.com/lijiabao1998/defendtaipei/tree/b9b0a2736642b37dd45925a4719dfef08b8f36b4/public/data/district). Rebuild from a Web checkout with `python tools/bake_wanhua_districts.py WEB_CHECKOUT assets/data/wanhua-districts.json`.
+Roads, parks and building footprints in `data/taipei-districts.json`, and the district boundaries in `data/district-rings.json` (OpenStreetMap's administrative boundaries, simplified by the Web game), derive from © OpenStreetMap contributors under ODbL 1.0 via the [pinned Web data](https://github.com/lijiabao1998/defendtaipei/tree/b9b0a2736642b37dd45925a4719dfef08b8f36b4/public/data/district). Rebuild both from a Web checkout with `python tools/bake_districts.py WEB_CHECKOUT assets/data/taipei-districts.json`.

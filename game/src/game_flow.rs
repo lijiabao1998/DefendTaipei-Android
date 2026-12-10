@@ -529,7 +529,8 @@ fn advance_story(
         }
         let due = match (event.at, event.sectors) {
             (Some(at), _) => campaign.game_min >= at as f32,
-            (None, Some(areas)) => campaign.reclaimed.len() >= areas,
+            // `progressReached`: 萬華's areas only (`libN`)
+            (None, Some(areas)) => crate::sectors::campaign_reclaimed(&campaign.reclaimed) >= areas,
             (None, None) => false,
         };
         if !due {
@@ -587,7 +588,7 @@ fn reclaim(
         }
     }
     if matches!(state.get(), GameFlow::Playing)
-        && campaign.reclaimed.len() >= WANHUA_DISTRICTS.len()
+        && crate::sectors::campaign_reclaimed(&campaign.reclaimed) >= WANHUA_DISTRICTS.len()
     {
         if let Some(event) = event_by_id(ALL_CLEAR_ID) {
             deliver(&mut campaign, &mut alerts, &mut broadcasts, event);

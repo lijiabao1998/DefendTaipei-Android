@@ -1,13 +1,16 @@
-//! Offline, 200 m Web district tiles outside the historic hand-built core.
-//! The same baked footprints drive rendering, collision and the paper map.
+//! Offline, 200 m Web district tiles outside the historic hand-built core:
+//! 萬華 and, as on the Web since v24.33, 中正 and 大同 next to it
+//! (`tools/bake_districts.py`). The same baked footprints drive rendering,
+//! collision and the paper map.
 use super::data::{Seg, pip, road_w};
 use crate::sectors::{SECTORS, sector_of};
 use bevy::prelude::*;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::OnceLock;
 
-pub const MIN: Vec2 = Vec2::new(-1800.0, -600.0);
-pub const MAX: Vec2 = Vec2::new(600.0, 2800.0);
+/// The world: every baked district, out to whole tiles (`BOUNDS` in the bake).
+pub const MIN: Vec2 = Vec2::new(-2000.0, -4400.0);
+pub const MAX: Vec2 = Vec2::new(3600.0, 3600.0);
 pub const TILE: f32 = 200.0;
 pub const GUARDS: usize = 5;
 pub const FIRST_ID: u32 = 100_000;
@@ -51,6 +54,57 @@ pub fn atlas() -> &'static Atlas {
     static DATA: OnceLock<Atlas> = OnceLock::new();
     DATA.get_or_init(Atlas::load)
 }
+/// One district's boundary, as the Web's district index has it (萬華區 first).
+pub struct District {
+    pub zh: &'static str,
+    pub en: &'static str,
+    pub ring: Vec<Vec2>,
+    pub lo: Vec2,
+    pub hi: Vec2,
+}
+
+impl District {
+    pub fn contains(&self, p: Vec2) -> bool {
+        p.cmpge(self.lo).all() && p.cmple(self.hi).all() && pip(p, &self.ring)
+    }
+
+    /// The middle of its outline, where the paper map writes its name.
+    pub fn middle(&self) -> Vec2 {
+        self.ring.iter().copied().sum::<Vec2>() / self.ring.len() as f32
+    }
+}
+
+/// The baked districts' boundaries. Kept apart from the tiles so that
+/// [`sector_of`], which the tile loader calls, can use them.
+pub fn rings() -> &'static [District] {
+    static DATA: OnceLock<Vec<District>> = OnceLock::new();
+    DATA.get_or_init(|| {
+        #[derive(serde::Deserialize)]
+        struct Raw {
+            zh: String,
+            en: String,
+            ring: Vec<[f32; 2]>,
+        }
+        let raw: Vec<Raw> =
+            serde_json::from_slice(include_bytes!("../../../assets/data/district-rings.json"))
+                .expect("baked district boundaries");
+        raw.into_iter()
+            .map(|d| {
+                let ring: Vec<Vec2> = d.ring.into_iter().map(Vec2::from_array).collect();
+                let lo = ring.iter().copied().fold(Vec2::splat(f32::MAX), Vec2::min);
+                let hi = ring.iter().copied().fold(Vec2::splat(f32::MIN), Vec2::max);
+                District {
+                    zh: d.zh.leak(),
+                    en: d.en.leak(),
+                    ring,
+                    lo,
+                    hi,
+                }
+            })
+            .collect()
+    })
+}
+
 pub fn key(p: Vec2, size: f32) -> Key {
     ((p.x / size).floor() as i32, (p.y / size).floor() as i32)
 }
@@ -72,8 +126,8 @@ fn ring(raw: Vec<[f32; 2]>) -> Vec<Vec2> {
 impl Atlas {
     fn load() -> Self {
         let raw: Vec<RawTile> =
-            serde_json::from_slice(include_bytes!("../../../assets/data/wanhua-districts.json"))
-                .expect("baked Wanhua district tiles");
+            serde_json::from_slice(include_bytes!("../../../assets/data/taipei-districts.json"))
+                .expect("baked district tiles");
         let mut city = Self {
             tiles: BTreeMap::new(),
             posts: vec![],
@@ -83,7 +137,10 @@ impl Atlas {
             edges: HashMap::new(),
             footprints: HashMap::new(),
         };
-        for (x, z, buildings, roads, parks) in raw {
+        // the loading bar: tiles first, then the posts (about a tenth)
+        let total = raw.len() + raw.len() / 10;
+        for (n, (x, z, buildings, roads, parks)) in raw.into_iter().enumerate() {
+            crate::boot::world_part(n, total);
             let mut t = Tile::default();
             for (i, (floors, p)) in buildings.into_iter().enumerate() {
                 let p = ring(p);
@@ -231,8 +288,12 @@ impl Atlas {
             .map(|&i| (i, &self.walls[i as usize]))
     }
     pub fn visible_tiles(&self, lo: Vec2, hi: Vec2) -> impl Iterator<Item = &Tile> {
+        self.visible(lo, hi).map(|(_, t)| t)
+    }
+    pub fn visible(&self, lo: Vec2, hi: Vec2) -> impl Iterator<Item = (Key, &Tile)> {
         let (a, b) = (key(lo, TILE), key(hi, TILE));
-        (a.0 - 1..=b.0 + 1)
-            .flat_map(move |x| (a.1 - 1..=b.1 + 1).filter_map(move |z| self.tiles.get(&(x, z))))
+        (a.0 - 1..=b.0 + 1).flat_map(move |x| {
+            (a.1 - 1..=b.1 + 1).filter_map(move |z| self.tiles.get(&(x, z)).map(|t| ((x, z), t)))
+        })
     }
 }
