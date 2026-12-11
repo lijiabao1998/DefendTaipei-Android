@@ -71,6 +71,8 @@ pub fn is_occludable(k: Mat) -> bool {
         k,
         Mat::Road
             | Mat::Ground
+            | Mat::Grass
+            | Mat::Tarmac
             | Mat::Walk
             | Mat::Curb
             | Mat::Floor
@@ -168,6 +170,8 @@ impl CutawayMaterials {
             | Mat::Signal(_)
             | Mat::Road
             | Mat::Ground
+            | Mat::Grass
+            | Mat::Tarmac
             | Mat::Marking
             | Mat::Walk
             | Mat::Curb => return None,
@@ -267,6 +271,8 @@ mod tests {
         for mat in [
             Mat::Road,
             Mat::Ground,
+            Mat::Grass,
+            Mat::Tarmac,
             Mat::Walk,
             Mat::Curb,
             Mat::Floor,

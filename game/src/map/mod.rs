@@ -22,6 +22,7 @@ mod district_view;
 pub mod districts;
 pub mod evac;
 pub mod exterior;
+pub mod forest;
 pub mod fortify;
 pub mod huaxi;
 pub mod interiors;
@@ -260,6 +261,8 @@ pub(crate) fn material(m: &MapMaterials, k: Mat) -> Handle<StandardMaterial> {
         Mat::Brick => m.brick.clone(),
         Mat::Road => m.road.clone(),
         Mat::Ground => m.ground.clone(),
+        Mat::Grass => m.grass.clone(),
+        Mat::Tarmac => m.tarmac.clone(),
         Mat::Foliage => m.foliage.clone(),
         Mat::Marking => m.marking.clone(),
         Mat::Walk => m.walk.clone(),
