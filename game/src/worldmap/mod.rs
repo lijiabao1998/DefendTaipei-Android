@@ -28,8 +28,8 @@ use crate::ui::{ConsumedPresses, PauseOpen, UiModal};
 // Fixed world-space grid, independent of screen size, pan or zoom. A cell
 // keeps the id it was saved with when the map grows, so old exploration
 // stays where it was after an app update.
-pub const GRID_W: usize = 1100;
-pub const GRID_H: usize = 960;
+pub const GRID_W: usize = 1760;
+pub const GRID_H: usize = 2100;
 pub const CELL: f32 = 10.0;
 pub const ORIGIN: Vec2 = crate::map::districts::MIN;
 const _: () = assert!(ORIGIN.x + GRID_W as f32 * CELL == crate::map::districts::MAX.x);
@@ -45,7 +45,7 @@ struct Grid {
     /// the id of its first cell
     base: u32,
 }
-const GRIDS: [Grid; 5] = [
+const GRIDS: [Grid; 6] = [
     // Wave 6: the hand-built core, ids 0..11200.
     Grid {
         origin: Vec2::new(-560.0, -500.0),
@@ -74,12 +74,19 @@ const GRIDS: [Grid; 5] = [
         h: 960,
         base: 1 << 21,
     },
-    // v24.35 松山 and 信義: the whole of this grid.
+    // v24.35 松山 and 信義: 1100 × 960 from (-2000,-5800).
+    Grid {
+        origin: Vec2::new(-2000.0, -5800.0),
+        w: 1100,
+        h: 960,
+        base: 1 << 22,
+    },
+    // v24.36 士林 and 內湖: the whole of this grid.
     Grid {
         origin: ORIGIN,
         w: GRID_W,
         h: GRID_H,
-        base: 1 << 22,
+        base: 1 << 23,
     },
 ];
 const _: () = {
@@ -896,11 +903,14 @@ mod tests {
 
     #[test]
     fn every_cell_has_one_id_and_saved_ids_keep_their_place() {
-        let mut seen = std::collections::HashSet::new();
+        // (a flag per id: a set of the 3.7 million cells is slow in a debug build)
+        let last = &GRIDS[GRIDS.len() - 1];
+        let mut seen = vec![false; last.base as usize + last.w * last.h];
         for y in 0..GRID_H {
             for x in 0..GRID_W {
                 let id = cell_id(x, y);
-                assert!(valid_id(id) && seen.insert(id), "cell {x},{y}");
+                assert!(valid_id(id) && !seen[id as usize], "cell {x},{y}");
+                seen[id as usize] = true;
                 assert_eq!(cell_at(id), Some((x, y)));
             }
         }
@@ -912,8 +922,13 @@ mod tests {
         assert_eq!(centre(0), Vec2::new(-555.0, -495.0));
         assert_eq!(centre(11199), Vec2::new(555.0, 495.0));
         // v24.3x: ids from 65536 counted 240 cells a row from (-1800,-600).
-        let (wanhua, wide, wider, widest) =
-            (GRIDS[1].base, GRIDS[2].base, GRIDS[3].base, GRIDS[4].base);
+        let (wanhua, wide, wider, widest, north) = (
+            GRIDS[1].base,
+            GRIDS[2].base,
+            GRIDS[3].base,
+            GRIDS[4].base,
+            GRIDS[5].base,
+        );
         assert_eq!(centre(wanhua), Vec2::new(-1795.0, -595.0));
         assert_eq!(centre(wanhua + 339 * 240 + 239), Vec2::new(595.0, 2795.0));
         // v24.33: ids from 1 << 20 counted 560 cells a row from (-2000,-4400).
@@ -922,6 +937,12 @@ mod tests {
         // v24.34: ids from 1 << 21 counted 880 cells a row from (-2000,-5800).
         assert_eq!(centre(wider), Vec2::new(-1995.0, -5795.0));
         assert_eq!(centre(wider + 959 * 880 + 879), Vec2::new(6795.0, 3795.0));
+        // v24.35: ids from 1 << 22 counted 1100 cells a row from (-2000,-5800).
+        assert_eq!(centre(widest), Vec2::new(-1995.0, -5795.0));
+        assert_eq!(
+            centre(widest + 959 * 1100 + 1099),
+            Vec2::new(8995.0, 3795.0)
+        );
         // between the old ranges, and past the end, nothing
         for id in [
             11200,
@@ -932,7 +953,9 @@ mod tests {
             wider - 1,
             wider + 880 * 960,
             widest - 1,
-            widest + (GRID_W * GRID_H) as u32,
+            widest + 1100 * 960,
+            north - 1,
+            north + (GRID_W * GRID_H) as u32,
         ] {
             assert!(!valid_id(id) && cell_at(id).is_none(), "{id}");
         }
@@ -961,7 +984,18 @@ mod tests {
         ] {
             assert!(r.reveal(at, 38.0) && r.explored(at));
         }
-        assert!(r.revealed.iter().all(|&id| id >= widest) && r.validate());
+        assert!(r.revealed.iter().all(|&id| (widest..north).contains(&id)) && r.validate());
+        // and 士林 (天母, 擎天崗, 社子島) and 內湖 (東湖) past that one
+        let mut s = MapProgress::default();
+        for at in [
+            Vec2::new(2700.0, -8500.0),
+            Vec2::new(7260.0, -13900.0),
+            Vec2::new(-2300.0, -7200.0),
+            Vec2::new(10950.0, -2920.0),
+        ] {
+            assert!(s.reveal(at, 38.0) && s.explored(at));
+        }
+        assert!(s.revealed.iter().all(|&id| id >= north) && s.validate());
         let grid = p.grid();
         assert_eq!(grid.iter().filter(|&&v| v).count(), p.revealed.len());
     }
@@ -1007,7 +1041,7 @@ mod tests {
         assert!(!p.validate());
         p.revealed.clear();
         p.notes.push(MapNote {
-            position: [9999.0, 0.0],
+            position: [99999.0, 0.0],
             kind: NoteKind::Danger,
         });
         assert!(!p.validate());

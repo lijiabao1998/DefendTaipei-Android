@@ -397,8 +397,14 @@ mod tests {
         assert!(planted >= 25, "{planted}");
         // the same tile plants the same trees
         assert_eq!(plant_wood(&mut Parts::default(), k, t, city), planted);
-        // the hillsides of 大安 and 中山 too
-        for (zh, n) in [("大安區", 1), ("中山區", 1), ("信義區", 50)] {
+        // the hillsides of 大安 and 中山 too, and 陽明山 and 內湖's hills
+        for (zh, n) in [
+            ("大安區", 1),
+            ("中山區", 1),
+            ("信義區", 50),
+            ("士林區", 1000),
+            ("內湖區", 400),
+        ] {
             let ring = districts::rings().iter().find(|d| d.zh == zh).unwrap();
             let woods = city
                 .tiles
@@ -408,6 +414,18 @@ mod tests {
                 .count();
             assert!(woods >= n, "{zh}: {woods}");
         }
+        // 陽明山's deep hills have tiles of woods alone, with trees on them
+        let alone: Vec<_> = city
+            .tiles
+            .iter()
+            .filter(|(_, t)| t.buildings.is_empty() && t.roads.is_empty() && !t.woods.is_empty())
+            .collect();
+        assert!(alone.len() > 100, "{}", alone.len());
+        let trees: usize = alone
+            .iter()
+            .map(|(k, t)| plant_wood(&mut Parts::default(), **k, t, city))
+            .sum();
+        assert!(trees > alone.len() * 50, "{trees}");
         // 松山機場: paving (a 2.6 km runway alone is 156,000 m²), paint and lawns,
         // and no wood on it
         let area = |kind: Air| -> f32 {

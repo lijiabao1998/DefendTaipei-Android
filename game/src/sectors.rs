@@ -11,8 +11,9 @@
 //! The nine outer districts each have five permanent roster entries. Their street
 //! entities stream near the player; an unloaded post still counts as occupied.
 //!
-//! v24.33 中正 and 大同, v24.34 大安 and 中山, v24.35 松山 and 信義: fifty-four
-//! more areas, held and taken back the same way, but not part of the campaign. Its count, the
+//! v24.33 中正 and 大同, v24.34 大安 and 中山, v24.35 松山 and 信義, v24.36 士林
+//! and 內湖: eighty more areas, held and taken back the same way, but not part
+//! of the campaign. Its count, the
 //! counteroffensive and the ending are about 萬華's fifteen ([`NSEC`]).
 
 use bevy::prelude::*;
@@ -54,8 +55,9 @@ const fn s(zh: &'static str, en: &'static str, x: f32, z: f32) -> Sector {
 pub const NSEC: usize = 15;
 
 /// Every area in the Web order: the campaign's fifteen (`SECTORS[0..NSEC]`),
-/// then v24.33's 中正 and 大同, v24.34's 大安 and 中山 and v24.35's 松山 and 信義.
-pub const SECTORS: [Sector; 69] = [
+/// then v24.33's 中正 and 大同, v24.34's 大安 and 中山, v24.35's 松山 and 信義
+/// and v24.36's 士林 and 內湖.
+pub const SECTORS: [Sector; 95] = [
     s("西門町", "Ximending", 330.0, -230.0),
     s("中華路", "Zhonghua Road", 420.0, 260.0),
     s("康定路", "Kangding Road", -40.0, 60.0),
@@ -131,6 +133,34 @@ pub const SECTORS: [Sector; 69] = [
     s("五分埔", "Wufenpu", 7500.0, -650.0),
     s("福德街", "Fude Street", 8300.0, 250.0),
     s("崇德街", "Chongde Street", 6500.0, 2500.0),
+    // v24.36 士林區
+    s("士林夜市", "Shilin Night Market", 2100.0, -5200.0),
+    s("後港", "Hougang", 1300.0, -4900.0),
+    s("社子", "Shezi", 400.0, -5300.0),
+    s("社子島", "Shezi Island", -2300.0, -7200.0),
+    s("士林官邸", "Shilin Residence", 2850.0, -5650.0),
+    s("芝山", "Zhishan", 2100.0, -6900.0),
+    s("蘭雅", "Lanya", 2400.0, -7400.0),
+    s("天母", "Tianmu", 2700.0, -8500.0),
+    s("外雙溪", "Waishuangxi", 4500.0, -6600.0),
+    s("內雙溪", "Neishuangxi", 8270.0, -9300.0),
+    s("山仔后", "Shanzihou", 3700.0, -10500.0),
+    s("平等里", "Pingdeng", 7400.0, -10200.0),
+    s("菁山", "Jingshan", 6350.0, -11600.0),
+    s("擎天崗", "Qingtiangang", 7260.0, -13900.0),
+    // v24.36 內湖區
+    s("西湖", "Xihu", 6500.0, -4600.0),
+    s("港墘", "Gangqian", 7280.0, -4320.0),
+    s("內湖科學園區", "Technology Park", 7500.0, -3500.0),
+    s("舊宗路", "Jiuzong Road", 7560.0, -2320.0),
+    s("潭美", "Tanmei", 8780.0, -1880.0),
+    s("文德", "Wende", 8260.0, -4150.0),
+    s("內湖路", "Neihu Road", 9200.0, -4700.0),
+    s("大湖", "Dahu", 10020.0, -4730.0),
+    s("葫洲", "Huzhou", 10530.0, -3500.0),
+    s("東湖", "Donghu", 10950.0, -2920.0),
+    s("內溝", "Neigou", 11100.0, -4860.0),
+    s("碧山", "Bishan", 8570.0, -6300.0),
 ];
 
 /// Is this one of the campaign's areas taken back (by its name)?
@@ -622,11 +652,23 @@ mod tests {
                 "大安區",
                 "中山區",
                 "松山區",
-                "信義區"
+                "信義區",
+                "士林區",
+                "內湖區"
             ]
         );
-        // 中正 9, 大同 7, 大安 10, 中山 9, 松山 8, 信義 11, in the Web's order
-        let homes = [(1, 9), (2, 7), (3, 10), (4, 9), (5, 8), (6, 11)];
+        // 中正 9, 大同 7, 大安 10, 中山 9, 松山 8, 信義 11, 士林 14, 內湖 12, in
+        // the Web's order
+        let homes = [
+            (1, 9),
+            (2, 7),
+            (3, 10),
+            (4, 9),
+            (5, 8),
+            (6, 11),
+            (7, 14),
+            (8, 12),
+        ];
         let home_of = homes
             .iter()
             .flat_map(|&(ring, n)| std::iter::repeat_n(ring, n))
