@@ -28,8 +28,8 @@ use crate::ui::{ConsumedPresses, PauseOpen, UiModal};
 // Fixed world-space grid, independent of screen size, pan or zoom. A cell
 // keeps the id it was saved with when the map grows, so old exploration
 // stays where it was after an app update.
-pub const GRID_W: usize = 1760;
-pub const GRID_H: usize = 2100;
+pub const GRID_W: usize = 2140;
+pub const GRID_H: usize = 2780;
 pub const CELL: f32 = 10.0;
 pub const ORIGIN: Vec2 = crate::map::districts::MIN;
 const _: () = assert!(ORIGIN.x + GRID_W as f32 * CELL == crate::map::districts::MAX.x);
@@ -45,7 +45,7 @@ struct Grid {
     /// the id of its first cell
     base: u32,
 }
-const GRIDS: [Grid; 6] = [
+const GRIDS: [Grid; 7] = [
     // Wave 6: the hand-built core, ids 0..11200.
     Grid {
         origin: Vec2::new(-560.0, -500.0),
@@ -81,12 +81,19 @@ const GRIDS: [Grid; 6] = [
         h: 960,
         base: 1 << 22,
     },
-    // v24.36 士林 and 內湖: the whole of this grid.
+    // v24.36 士林 and 內湖: 1760 × 2100 from (-4800,-17200).
+    Grid {
+        origin: Vec2::new(-4800.0, -17200.0),
+        w: 1760,
+        h: 2100,
+        base: 1 << 23,
+    },
+    // v24.37 文山, 南港 and 北投: the whole of this grid.
     Grid {
         origin: ORIGIN,
         w: GRID_W,
         h: GRID_H,
-        base: 1 << 23,
+        base: 1 << 24,
     },
 ];
 const _: () = {
@@ -903,7 +910,7 @@ mod tests {
 
     #[test]
     fn every_cell_has_one_id_and_saved_ids_keep_their_place() {
-        // (a flag per id: a set of the 3.7 million cells is slow in a debug build)
+        // (a flag per id: a set of the 5.9 million cells is slow in a debug build)
         let last = &GRIDS[GRIDS.len() - 1];
         let mut seen = vec![false; last.base as usize + last.w * last.h];
         for y in 0..GRID_H {
@@ -922,12 +929,13 @@ mod tests {
         assert_eq!(centre(0), Vec2::new(-555.0, -495.0));
         assert_eq!(centre(11199), Vec2::new(555.0, 495.0));
         // v24.3x: ids from 65536 counted 240 cells a row from (-1800,-600).
-        let (wanhua, wide, wider, widest, north) = (
+        let (wanhua, wide, wider, widest, north, all) = (
             GRIDS[1].base,
             GRIDS[2].base,
             GRIDS[3].base,
             GRIDS[4].base,
             GRIDS[5].base,
+            GRIDS[6].base,
         );
         assert_eq!(centre(wanhua), Vec2::new(-1795.0, -595.0));
         assert_eq!(centre(wanhua + 339 * 240 + 239), Vec2::new(595.0, 2795.0));
@@ -943,6 +951,12 @@ mod tests {
             centre(widest + 959 * 1100 + 1099),
             Vec2::new(8995.0, 3795.0)
         );
+        // v24.36: ids from 1 << 23 counted 1760 cells a row from (-4800,-17200).
+        assert_eq!(centre(north), Vec2::new(-4795.0, -17195.0));
+        assert_eq!(
+            centre(north + 2099 * 1760 + 1759),
+            Vec2::new(12795.0, 3795.0)
+        );
         // between the old ranges, and past the end, nothing
         for id in [
             11200,
@@ -955,7 +969,9 @@ mod tests {
             widest - 1,
             widest + 1100 * 960,
             north - 1,
-            north + (GRID_W * GRID_H) as u32,
+            north + 1760 * 2100,
+            all - 1,
+            all + (GRID_W * GRID_H) as u32,
         ] {
             assert!(!valid_id(id) && cell_at(id).is_none(), "{id}");
         }
@@ -995,7 +1011,29 @@ mod tests {
         ] {
             assert!(s.reveal(at, 38.0) && s.explored(at));
         }
-        assert!(s.revealed.iter().all(|&id| id >= north) && s.validate());
+        assert!(s.revealed.iter().all(|&id| (north..all).contains(&id)) && s.validate());
+        // and 文山 (景美, 貓空), 南港 (大坑) and 北投's north tip (by 大屯山) past it
+        let mut t = MapProgress::default();
+        for at in [
+            Vec2::new(3800.0, 5300.0),
+            Vec2::new(8500.0, 8000.0),
+            Vec2::new(14500.0, 1800.0),
+            Vec2::new(5700.0, -18400.0),
+        ] {
+            assert!(t.reveal(at, 38.0) && t.explored(at));
+        }
+        assert!(t.revealed.iter().all(|&id| id >= all) && t.validate());
+        // while those of their streets the grid of v24.36 already had (南港車站,
+        // 關渡, 竹子湖) keep its ids
+        let mut u = MapProgress::default();
+        for at in [
+            Vec2::new(10500.0, -1250.0),
+            Vec2::new(-3600.0, -9350.0),
+            Vec2::new(3750.0, -14900.0),
+        ] {
+            assert!(u.reveal(at, 38.0) && u.explored(at));
+        }
+        assert!(u.revealed.iter().all(|&id| (north..all).contains(&id)) && u.validate());
         let grid = p.grid();
         assert_eq!(grid.iter().filter(|&&v| v).count(), p.revealed.len());
     }

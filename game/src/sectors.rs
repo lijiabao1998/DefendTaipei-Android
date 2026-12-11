@@ -12,8 +12,8 @@
 //! entities stream near the player; an unloaded post still counts as occupied.
 //!
 //! v24.33 中正 and 大同, v24.34 大安 and 中山, v24.35 松山 and 信義, v24.36 士林
-//! and 內湖: eighty more areas, held and taken back the same way, but not part
-//! of the campaign. Its count, the
+//! and 內湖, v24.37 文山, 南港 and 北投: 118 more areas, held and taken back the
+//! same way, but not part of the campaign. Its count, the
 //! counteroffensive and the ending are about 萬華's fifteen ([`NSEC`]).
 
 use bevy::prelude::*;
@@ -54,10 +54,13 @@ const fn s(zh: &'static str, en: &'static str, x: f32, z: f32) -> Sector {
 /// The campaign: 萬華's fifteen areas, the ones that have to be taken back to win.
 pub const NSEC: usize = 15;
 
+/// v24.37 the areas of 文山, 南港 and 北投 begin here (`NSEC36`).
+pub const NSEC36: usize = 95;
+
 /// Every area in the Web order: the campaign's fifteen (`SECTORS[0..NSEC]`),
-/// then v24.33's 中正 and 大同, v24.34's 大安 and 中山, v24.35's 松山 and 信義
-/// and v24.36's 士林 and 內湖.
-pub const SECTORS: [Sector; 95] = [
+/// then v24.33's 中正 and 大同, v24.34's 大安 and 中山, v24.35's 松山 and 信義,
+/// v24.36's 士林 and 內湖 and v24.37's 文山, 南港 and 北投 (from [`NSEC36`]).
+pub const SECTORS: [Sector; 133] = [
     s("西門町", "Ximending", 330.0, -230.0),
     s("中華路", "Zhonghua Road", 420.0, 260.0),
     s("康定路", "Kangding Road", -40.0, 60.0),
@@ -161,6 +164,47 @@ pub const SECTORS: [Sector; 95] = [
     s("東湖", "Donghu", 10950.0, -2920.0),
     s("內溝", "Neigou", 11100.0, -4860.0),
     s("碧山", "Bishan", 8570.0, -6300.0),
+    // v24.37 文山區
+    s("景美", "Jingmei", 3800.0, 5300.0),
+    s("萬隆", "Wanlong", 3650.0, 4300.0),
+    s("興隆路", "Xinglong Road", 4700.0, 4550.0),
+    s("辛亥", "Xinhai", 5450.0, 3950.0),
+    s("萬芳", "Wanfang", 5900.0, 4650.0),
+    s("木柵", "Muzha", 7000.0, 4900.0),
+    s("動物園", "Zoo", 7800.0, 4800.0),
+    s("政大", "Chengchi University", 7400.0, 5950.0),
+    s("木新路", "Muxin Road", 5850.0, 6600.0),
+    s("指南", "Zhinan", 8450.0, 6750.0),
+    s("老泉", "Laoquan", 6250.0, 7600.0),
+    s("貓空", "Maokong", 8500.0, 8000.0),
+    // v24.37 南港區
+    s("後山埤", "Houshanpi", 8050.0, -420.0),
+    s("昆陽", "Kunyang", 9100.0, -1050.0),
+    s("南港車站", "Nangang Station", 10500.0, -1250.0),
+    s("展覽館", "Exhibition Hall", 11500.0, -1500.0),
+    s("軟體園區", "Software Park", 11400.0, -2100.0),
+    s("中研院", "Academia Sinica", 11300.0, -200.0),
+    s("舊莊", "Jiuzhuang", 12000.0, 350.0),
+    s("茶山", "Tea Hills", 13400.0, 1550.0),
+    s("大坑", "Dakeng", 14500.0, 1800.0),
+    // v24.37 北投區
+    s("洲美", "Zhoumei", 200.0, -6400.0),
+    s("明德", "Mingde", 1600.0, -7600.0),
+    s("石牌", "Shipai", 1250.0, -8150.0),
+    s("榮總", "Veterans Hospital", 1750.0, -8750.0),
+    s("唭哩岸", "Qilian", 300.0, -8850.0),
+    s("奇岩", "Qiyan", -200.0, -9350.0),
+    s("北投市場", "Beitou Market", -500.0, -10000.0),
+    s("新北投", "Xinbeitou", 50.0, -10600.0),
+    s("復興崗", "Fuxinggang", -1750.0, -10650.0),
+    s("忠義", "Zhongyi", -3000.0, -9950.0),
+    s("關渡", "Guandu", -3600.0, -9350.0),
+    s("關渡平原", "Guandu Plain", -2000.0, -8300.0),
+    s("行義路", "Xingyi Road", 2400.0, -10600.0),
+    s("十八份", "Shibafen", 700.0, -11600.0),
+    s("陽明公園", "Yangming Park", 4050.0, -12700.0),
+    s("竹子湖", "Zhuzihu", 3750.0, -14900.0),
+    s("大屯山", "Mount Datun", 2200.0, -14000.0),
 ];
 
 /// Is this one of the campaign's areas taken back (by its name)?
@@ -195,15 +239,33 @@ pub fn in_extra(p: Vec2) -> bool {
             .any(|d| d.contains(p))
 }
 
-/// `sectorOf`: a point in one of the added districts belongs to the nearest
-/// of their areas (the Web's second set: a point of 中正 can be 永康街's);
-/// anywhere else (萬華, and land outside every district) to the nearest of
+/// v24.37 `areaSet`: 0 the campaign's (萬華, the core, and land outside every
+/// district), 1 those of the districts of v24.33 – v24.36, 2 those of 文山, 南港
+/// and 北投. The areas added with a district take that district's land only:
+/// searched among all the others, the anchors of v24.37 would take streets of
+/// 士林, 大安, 信義 and 內湖 from the areas they belong to.
+pub fn area_set(p: Vec2) -> usize {
+    if in_core(p) {
+        return 0;
+    }
+    let rings = crate::map::districts::rings();
+    // (the rings are in the Web's order: 文山 is the first of v24.37)
+    let first37 = rings.iter().position(|d| d.zh == "文山區");
+    match rings.iter().skip(1).position(|d| d.contains(p)) {
+        None => 0,
+        Some(i) if first37.is_some_and(|f| i + 1 >= f) => 2,
+        Some(_) => 1,
+    }
+}
+
+/// `sectorOf`: the nearest area of the point's set ([`area_set`]): a point
+/// of 中正 can be 永康街's, one of 萬華 (or outside every district) belongs to
 /// the campaign's.
 pub fn sector_of(p: Vec2) -> usize {
-    let range = if in_extra(p) {
-        NSEC..SECTORS.len()
-    } else {
-        0..NSEC
+    let range = match area_set(p) {
+        0 => 0..NSEC,
+        1 => NSEC..NSEC36,
+        _ => NSEC36..SECTORS.len(),
     };
     range
         .min_by(|&a, &b| {
@@ -654,11 +716,14 @@ mod tests {
                 "松山區",
                 "信義區",
                 "士林區",
-                "內湖區"
+                "內湖區",
+                "文山區",
+                "南港區",
+                "北投區"
             ]
         );
-        // 中正 9, 大同 7, 大安 10, 中山 9, 松山 8, 信義 11, 士林 14, 內湖 12, in
-        // the Web's order
+        // 中正 9, 大同 7, 大安 10, 中山 9, 松山 8, 信義 11, 士林 14, 內湖 12,
+        // 文山 12, 南港 9, 北投 17, in the Web's order
         let homes = [
             (1, 9),
             (2, 7),
@@ -668,6 +733,9 @@ mod tests {
             (6, 11),
             (7, 14),
             (8, 12),
+            (9, 12),
+            (10, 9),
+            (11, 17),
         ];
         let home_of = homes
             .iter()
@@ -679,7 +747,31 @@ mod tests {
             assert!(rings[home].contains(sector.at), "{}", sector.zh);
             assert!(in_extra(sector.at) && outer_sector(i), "{}", sector.zh);
             assert_eq!(sector_of(sector.at), i, "{}", sector.zh);
+            assert_eq!(area_set(sector.at), 1 + usize::from(i >= NSEC36));
         }
+        // 中正's and 大安's streets by the line with 文山 stay their areas' (v24.37);
+        // where two rings overlap a little along a line, the point is the
+        // earlier district's, as on the Web (`extraRing`: the first ring that
+        // has it)
+        let mut checked = [0; 2];
+        for x in (2900..6300).step_by(20) {
+            for z in (2800..3800).step_by(20) {
+                let p = Vec2::new(x as f32, z as f32);
+                let first = rings.iter().skip(1).position(|d| d.contains(p));
+                match first.map(|i| i + 1) {
+                    Some(1 | 3) => {
+                        assert!((NSEC..NSEC36).contains(&sector_of(p)), "{p}");
+                        checked[0] += 1;
+                    }
+                    Some(9) => {
+                        assert!(sector_of(p) >= NSEC36, "{p}");
+                        checked[1] += 1;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert!(checked[0] > 1000 && checked[1] > 1000, "{checked:?}");
         // 萬華 keeps its own areas right up to the line (西門町 by 北門)
         for (i, sector) in SECTORS.iter().enumerate().take(NSEC) {
             assert!(!in_extra(sector.at) && sector_of(sector.at) == i);
