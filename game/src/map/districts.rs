@@ -1,8 +1,10 @@
 //! Offline, 200 m Web district tiles outside the historic hand-built core:
-//! 萬華 and, as on the Web, 中正 and 大同 (v24.33), 大安 and 中山 (v24.34) and
-//! 松山 and 信義 (v24.35) next to it (`tools/bake_districts.py`). The same baked
-//! footprints drive rendering, collision and the paper map. Since v24.35 a tile
-//! also has the woods of the hillsides and the pieces of 松山機場 on it.
+//! 萬華 and, as on the Web, 中正 and 大同 (v24.33), 大安 and 中山 (v24.34),
+//! 松山 and 信義 (v24.35) and 士林 and 內湖 (v24.36) next to it
+//! (`tools/bake_districts.py`). The same baked footprints drive rendering,
+//! collision and the paper map. Since v24.35 a tile also has the woods of the
+//! hillsides and the pieces of 松山機場 on it; in 陽明山 a tile can be woods
+//! alone.
 use super::data::{Seg, pip, road_w};
 use crate::sectors::{SECTORS, sector_of};
 use bevy::prelude::*;
@@ -10,8 +12,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::OnceLock;
 
 /// The world: every baked district, out to whole tiles (`BOUNDS` in the bake).
-pub const MIN: Vec2 = Vec2::new(-2000.0, -5800.0);
-pub const MAX: Vec2 = Vec2::new(9000.0, 3800.0);
+pub const MIN: Vec2 = Vec2::new(-4800.0, -17200.0);
+pub const MAX: Vec2 = Vec2::new(12800.0, 3800.0);
 pub const TILE: f32 = 200.0;
 pub const GUARDS: usize = 5;
 pub const FIRST_ID: u32 = 100_000;
@@ -23,7 +25,8 @@ pub struct Tile {
     pub buildings: Vec<(u8, Vec<Vec2>)>,
     pub roads: Vec<Road>,
     pub parks: Vec<Vec<Vec2>>,
-    /// v24.35 the woods of the hillsides (四獸山, and those of 大安 and 中山)
+    /// v24.35 the woods of the hillsides (四獸山, and those of 大安 and 中山;
+    /// v24.36 陽明山 and the hills of 內湖)
     pub woods: Vec<Vec<Vec2>>,
     /// v24.35 the pieces of an airfield (松山機場) on this tile
     pub air: Vec<(Air, Vec<Vec2>)>,

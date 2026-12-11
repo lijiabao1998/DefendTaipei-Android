@@ -216,8 +216,8 @@ fn every_street_has_something_for_the_loading_screen_to_wait_for() {
             }
         }
     }
-    // the seven districts are about 65 km², a point every 50 m
-    assert!(checked > 24_000, "{checked}");
+    // the nine districts are about 158 km², a point every 50 m
+    assert!(checked > 60_000, "{checked}");
 }
 
 #[test]
@@ -290,8 +290,29 @@ fn daan_and_zhongshan_keep_their_guards_and_crates() {
         "../../tests/fixtures/outer-layout-daan-zhongshan.json"
     ))
     .unwrap();
-    let city = atlas();
     assert_eq!(old.posts.len(), 44 * GUARDS);
+    every_one_stays(&old);
+}
+
+#[test]
+fn songshan_and_xinyi_keep_their_guards_and_crates() {
+    // Written by the build before 士林 and 內湖 joined (`e83b98b`): every
+    // post, supply box and street crate of the seven districts stays where it
+    // was, though the new areas are of the same set as theirs.
+    let old: OldLayout = serde_json::from_str(include_str!(
+        "../../tests/fixtures/outer-layout-songshan-xinyi.json"
+    ))
+    .unwrap();
+    assert_eq!(old.posts.len(), 63 * GUARDS);
+    every_one_stays(&old);
+    let city = atlas();
+    assert_eq!(city.posts.len(), (SECTORS.len() - 6) * GUARDS);
+    assert!(city.street_supplies.len() > old.supplies.len());
+}
+
+/// Every post, supply box and street crate of an earlier layout is where it was.
+fn every_one_stays(old: &OldLayout) {
+    let city = atlas();
     for (id, at) in &old.posts {
         let post = &city.posts[(id - FIRST_ID) as usize];
         assert_eq!((post.id, post.at.to_array()), (*id, *at));
