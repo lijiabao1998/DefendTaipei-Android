@@ -397,13 +397,17 @@ mod tests {
         assert!(planted >= 25, "{planted}");
         // the same tile plants the same trees
         assert_eq!(plant_wood(&mut Parts::default(), k, t, city), planted);
-        // the hillsides of 大安 and 中山 too, and 陽明山 and 內湖's hills
+        // the hillsides of 大安 and 中山 too, 陽明山 and 內湖's hills, and those of
+        // 文山 (貓空), 南港 and 北投 (大屯山)
         for (zh, n) in [
             ("大安區", 1),
             ("中山區", 1),
             ("信義區", 50),
             ("士林區", 1000),
             ("內湖區", 400),
+            ("文山區", 500),
+            ("南港區", 250),
+            ("北投區", 800),
         ] {
             let ring = districts::rings().iter().find(|d| d.zh == zh).unwrap();
             let woods = city
@@ -414,13 +418,13 @@ mod tests {
                 .count();
             assert!(woods >= n, "{zh}: {woods}");
         }
-        // 陽明山's deep hills have tiles of woods alone, with trees on them
+        // the deep hills have tiles of woods alone, with trees on them
         let alone: Vec<_> = city
             .tiles
             .iter()
             .filter(|(_, t)| t.buildings.is_empty() && t.roads.is_empty() && !t.woods.is_empty())
             .collect();
-        assert!(alone.len() > 100, "{}", alone.len());
+        assert!(alone.len() > 300, "{}", alone.len());
         let trees: usize = alone
             .iter()
             .map(|(k, t)| plant_wood(&mut Parts::default(), **k, t, city))

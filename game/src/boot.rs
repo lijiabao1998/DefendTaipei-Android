@@ -236,12 +236,12 @@ pub const PARTS: [Part; 16] = [
     Part {
         zh: "填滿街廓裡的房子",
         en: "Filling the blocks",
-        share: 0.019,
+        share: 0.018,
     },
     Part {
         zh: "規劃每一棟樓",
         en: "Planning every building",
-        share: 0.003,
+        share: 0.002,
     },
     Part {
         zh: "擺上街上的東西和工事",
@@ -256,27 +256,27 @@ pub const PARTS: [Part; 16] = [
     Part {
         zh: "擺好每間房的家具",
         en: "Furnishing the rooms",
-        share: 0.381,
+        share: 0.338,
     },
     Part {
         zh: "找出每棟樓的樓梯",
         en: "Finding every building's stairs",
-        share: 0.035,
+        share: 0.033,
     },
     Part {
         zh: "畫出台北的街區",
         en: "Mapping the streets of Taipei",
-        share: 0.183,
+        share: 0.236,
     },
     Part {
         zh: "準備畫面和介面",
         en: "Preparing the screen",
-        share: 0.001,
+        share: 0.003,
     },
     Part {
         zh: "畫牆面、屋頂和路面",
         en: "Painting walls, roofs and roads",
-        share: 0.088,
+        share: 0.084,
     },
     Part {
         zh: "蓋龍山寺",
@@ -286,12 +286,12 @@ pub const PARTS: [Part; 16] = [
     Part {
         zh: "蓋紅樓、剝皮寮和華西街",
         en: "The Red House, Bopiliao and Huaxi Street",
-        share: 0.045,
+        share: 0.041,
     },
     Part {
         zh: "殘骸、路障和室內",
         en: "Wreckage, barricades and rooms",
-        share: 0.086,
+        share: 0.09,
     },
     Part {
         zh: "藏好物資",
@@ -301,7 +301,7 @@ pub const PARTS: [Part; 16] = [
     Part {
         zh: "街上的人和車",
         en: "People and vehicles on the street",
-        share: 0.098,
+        share: 0.094,
     },
 ];
 

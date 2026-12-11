@@ -216,8 +216,8 @@ fn every_street_has_something_for_the_loading_screen_to_wait_for() {
             }
         }
     }
-    // the nine districts are about 158 km², a point every 50 m
-    assert!(checked > 60_000, "{checked}");
+    // the twelve districts are about 270 km², a point every 50 m
+    assert!(checked > 100_000, "{checked}");
 }
 
 #[test]
@@ -310,18 +310,39 @@ fn songshan_and_xinyi_keep_their_guards_and_crates() {
     assert!(city.street_supplies.len() > old.supplies.len());
 }
 
-/// Every post, supply box and street crate of an earlier layout is where it was.
+#[test]
+fn shilin_and_neihu_keep_their_guards_and_crates() {
+    // Written by the build before 文山, 南港 and 北投 joined (`0b37964`):
+    // every post, supply box and street crate of the nine districts stays
+    // where it was, and of the area it was (v24.37's areas take only the land
+    // of their own districts).
+    let old: OldLayout = serde_json::from_str(include_str!(
+        "../../tests/fixtures/outer-layout-shilin-neihu.json"
+    ))
+    .unwrap();
+    assert_eq!(old.posts.len(), 89 * GUARDS);
+    every_one_stays(&old);
+    let city = atlas();
+    assert_eq!(city.posts.len(), (SECTORS.len() - 6) * GUARDS);
+    assert!(city.street_supplies.len() > old.supplies.len());
+}
+
+/// Every post, supply box and street crate of an earlier layout is where it
+/// was, and every post and box is of the area it was.
 fn every_one_stays(old: &OldLayout) {
     let city = atlas();
     for (id, at) in &old.posts {
         let post = &city.posts[(id - FIRST_ID) as usize];
         assert_eq!((post.id, post.at.to_array()), (*id, *at));
+        let area = 6 + ((id - FIRST_ID) as usize) / GUARDS;
+        assert_eq!(sector_of(post.at), area, "post {id}");
     }
     for &(i, at) in &old.caches {
         assert!(
             city.caches.contains(&(i, Vec2::from_array(at))),
             "cache {i}"
         );
+        assert_eq!(sector_of(Vec2::from_array(at)), i, "cache {i}");
     }
     for (id, at, kind) in &old.supplies {
         let site = city

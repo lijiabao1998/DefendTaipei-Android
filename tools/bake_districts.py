@@ -2,7 +2,8 @@
 
 萬華 outside the hand-built core, and the districts the Web added next to it
 (v24.33: 中正區 and 大同區; v24.34: 大安區 and 中山區; v24.35: 松山區 and 信義區;
-v24.36: 士林區 and 內湖區, with 陽明山 and 社子島).
+v24.36: 士林區 and 內湖區, with 陽明山 and 社子島; v24.37: 文山區, 南港區 and
+北投區, the last three of Taipei's twelve).
 A tile keeps the buildings whose centre lies in one of those districts and the
 road, park and wood pieces whose middle does, and the pieces of 松山機場 (its
 lawns, paving and runway paint, v24.35) that lie on it.
@@ -12,10 +13,13 @@ box out of 萬華 (`FIRST_BOX`): everything it took is taken again first and in
 the same order. Then what the box had cut off (萬華's north tip by 西門, its
 south and east edges) and 中正 and 大同, exactly as the bake of v24.33 read
 them (its world, `BOUNDS_33`). Then 大安 and 中山 (`BOUNDS_34`), then 松山 and
-信義 (`BOUNDS_35`), then 士林 and 內湖. So every tile starts with exactly what it had: the street supplies, posts
-and caches the game derives from them stay where they were. The woods and the
-airfield come after a tile's buildings, roads and parks, in fields of their own.
-A tile can hold only woods: the Web made 181 of them for 陽明山's deep hills.
+信義 (`BOUNDS_35`), then 士林 and 內湖 (`BOUNDS_36`), then 文山, 南港 and 北投.
+So every tile starts with exactly what it had: the street supplies, posts and
+caches the game derives from them stay where they were. The woods and the
+airfield come after a tile's buildings, roads and parks, in fields of their own;
+the woods of the last bake's districts after those of the districts before.
+A tile can hold only woods: the Web made 181 of them for 陽明山's deep hills
+(v24.36) and 253 more for the hills of 文山, 南港 and 北投 (v24.37).
 
 Writes the tiles and, next to them, the district boundaries (`district-rings.json`).
 """
@@ -32,16 +36,19 @@ SIZE = 200
 # The districts baked, in the Web index's order, with their English names.
 DISTRICTS = {"萬華區": "Wanhua", "中正區": "Zhongzheng", "大同區": "Datong",
              "大安區": "Da'an", "中山區": "Zhongshan", "松山區": "Songshan", "信義區": "Xinyi",
-             "士林區": "Shilin", "內湖區": "Neihu"}
+             "士林區": "Shilin", "內湖區": "Neihu", "文山區": "Wenshan", "南港區": "Nangang",
+             "北投區": "Beitou"}
 # The districts each bake added, in order (the first is 萬華 outside FIRST_BOX).
-ADDED = (("萬華區", "中正區", "大同區"), ("大安區", "中山區"), ("松山區", "信義區"), ("士林區", "內湖區"))
+ADDED = (("萬華區", "中正區", "大同區"), ("大安區", "中山區"), ("松山區", "信義區"), ("士林區", "內湖區"),
+         ("文山區", "南港區", "北投區"))
 # The world: every chosen ring, out to whole tiles. Mirrors `districts::MIN` / `MAX`.
-BOUNDS = (-4800, -17200, 12800, 3800)
+BOUNDS = (-4800, -18800, 16600, 9000)
 # The world of each bake before (v24.33: 萬華, 中正, 大同; v24.34: and 大安, 中山; v24.35: and 松山,
-# 信義): the tiles it read.
+# 信義; v24.36: and 士林, 內湖): the tiles it read.
 BOUNDS_33 = (-2000, -4400, 3600, 3600)
 BOUNDS_34 = (-2000, -5800, 6800, 3800)
 BOUNDS_35 = (-2000, -5800, 9000, 3800)
+BOUNDS_36 = (-4800, -17200, 12800, 3800)
 # What an airfield's pieces are, in the tiles' `a` field.
 AIR = ("lawn", "paved", "marks")
 # The first bake's box and the source tiles it read (x -11..4, z -5..15).
@@ -102,6 +109,8 @@ def main(repo, dest):
         assert all(inside(p, BOUNDS_34) for p in r), "a v24.34 district leaves BOUNDS_34"
     for r in (by_name[n] for n in ADDED[2]):
         assert all(inside(p, BOUNDS_35) for p in r), "a v24.35 district leaves BOUNDS_35"
+    for r in (by_name[n] for n in ADDED[3]):
+        assert all(inside(p, BOUNDS_36) for p in r), "a v24.36 district leaves BOUNDS_36"
 
     def within(added):
         chosen = [by_name[n] for n in added]
@@ -180,7 +189,7 @@ def main(repo, dest):
                 road(a, b, r["t"], r.get("n", ""), lambda m: inside(m, FIRST_BOX))
     first_counts = {k: (len(t["b"]), len(t["r"])) for k, t in tiles.items()}
     # Then each later bake's districts, appended: the v24.33 one over the tiles it read.
-    for added, box in zip(ADDED, (BOUNDS_33, BOUNDS_34, BOUNDS_35, BOUNDS)):
+    for added, box in zip(ADDED, (BOUNDS_33, BOUNDS_34, BOUNDS_35, BOUNDS_36, BOUNDS)):
         keep = within(added)
         for k in sorted(k for k in sources if read(k, box)):
             data = sources[k]
@@ -223,13 +232,14 @@ def main(repo, dest):
                 for k, p in cut(park["p"], keep):
                     tiles[k]["p"].append(p)
     # The woods (v24.35; cut into the source tiles since v24.36): a piece whose middle is in one
-    # of the districts, in the order of the source tiles.
-    kept = within(DISTRICTS)
-    for k in sorted(sources):
-        for w in sources[k].get("w", []):
-            w = [point(v) for v in w]
-            if len(set(w)) >= 3 and kept(centre(w)) and not inside(centre(w), CORE):
-                tiles[tile(centre(w))]["w"].append(w)
+    # of the districts, in the order of the source tiles. Those of the districts up to v24.36 in
+    # one pass, as the bake of v24.36 took them; then the last bake's.
+    for kept in (within([n for added in ADDED[:-1] for n in added]), within(ADDED[-1])):
+        for k in sorted(sources):
+            for w in sources[k].get("w", []):
+                w = [point(v) for v in w]
+                if len(set(w)) >= 3 and kept(centre(w)) and not inside(centre(w), CORE):
+                    tiles[tile(centre(w))]["w"].append(w)
     # 松山機場: its lawns, what is paved and the runway's paint, whole, wherever it lies.
     for kind, name in enumerate(AIR):
         for poly in index["air"][name]:

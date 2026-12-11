@@ -798,7 +798,7 @@ fn draw_paper(
     // the name of each district, large and faint across it, under every other label.
     // Sized to the ground as the Web paints it (84 px of its 3,072 px paper over
     // the city's 21 km: about 570 m tall), at most the size it has close up, and
-    // left out when too small to read: on the whole city the nine names fit their
+    // left out when too small to read: on the whole city the twelve names fit their
     // districts instead of piling up over 萬華 and its neighbours.
     let full = if lang == Language::ZhTw { 34.0 } else { 26.0 };
     let size = (570.0 * view.scale * full / 34.0).min(full);
@@ -1076,7 +1076,7 @@ mod tests {
     }
 
     #[test]
-    fn the_whole_map_shows_the_nine_districts_and_their_boundaries() {
+    fn the_whole_map_shows_the_twelve_districts_and_their_boundaries() {
         let data = crate::map::world();
         let rect = map_layout(Vec2::new(390.0, 844.0)).content;
         let mut view = MapView::default();
@@ -1121,6 +1121,9 @@ mod tests {
             "信義區",
             "士林區",
             "內湖區",
+            "文山區",
+            "南港區",
+            "北投區",
         ] {
             let label = labels.iter().find(|l| l.copy == name);
             // sized to the ground: 大同 is not 2 km across
@@ -1128,7 +1131,7 @@ mod tests {
         }
         // and they do not pile up on each other
         let names: Vec<_> = labels.iter().filter(|l| !l.backing).collect();
-        assert_eq!(names.len(), 9);
+        assert_eq!(names.len(), 12);
         for (i, a) in names.iter().enumerate() {
             for b in &names[i + 1..] {
                 assert!(!a.rect.intersects(b.rect), "{} {}", a.copy, b.copy);
