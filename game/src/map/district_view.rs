@@ -105,7 +105,7 @@ pub(super) fn stream(
         let root = commands
             .spawn((Transform::default(), Visibility::default()))
             .with_children(|c| {
-                spawn_parts_cutaway(c, &mut meshes, &mats, cutaway_mats.as_deref(), parts, ())
+                spawn_parts_cutaway(c, &mut meshes, &mats, cutaway_mats.as_deref(), parts, ());
             })
             .id();
         resident.live.insert(k, root);
