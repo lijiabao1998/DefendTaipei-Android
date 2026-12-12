@@ -3,6 +3,7 @@
 //! stand-in capsules) and the civilians wandering the streets of 萬華.
 
 pub mod anim;
+mod motion;
 pub mod rig;
 
 use bevy::asset::RenderAssetUsages;
@@ -556,9 +557,9 @@ fn build_rigs(
     mut commands: Commands,
     mut assets: ResMut<RigAssets>,
     mut meshes: ResMut<Assets<Mesh>>,
-    q: Query<(Entity, &Humanoid, Option<&RigParts>), Changed<Humanoid>>,
+    mut q: Query<(Entity, &Humanoid, Option<&RigParts>, Option<&mut RigAnim>), Changed<Humanoid>>,
 ) {
-    for (e, h, parts) in &q {
+    for (e, h, parts, previous) in &mut q {
         if parts.is_some_and(|p| p.built == h.opts) {
             continue;
         }
@@ -618,6 +619,26 @@ fn build_rigs(
         });
         commands.entity(e).add_child(root);
         let gun = gun_fam(h.opts.gun);
+        // Equipment rebuilds only replace geometry. Keep the live stride,
+        // low stance, springs, hit reaction and vehicle transition intact.
+        if let Some(mut r) = previous {
+            r.offset = built.offset;
+            r.anim.lt = built.lt;
+            r.anim.ls = built.ls;
+            if r.anim.gun != gun {
+                r.anim.shoot_t = 0.0;
+                r.anim.heat = 0.0;
+            }
+            r.anim.gun = gun;
+
+            commands.entity(e).insert(RigParts {
+                root,
+                joints,
+                flash,
+                built: h.opts.clone(),
+            });
+            continue;
+        }
         let seed = e.index_u32().wrapping_mul(7919);
         commands.entity(e).insert((
             RigParts {
@@ -643,14 +664,15 @@ fn build_rigs(
 
 /// Measured ground speed of an entity this frame (m/s), smoothed.
 fn measure(r: &mut RigAnim, p: Vec2, dt: f32) -> f32 {
-    let v = if r.last_pos.is_nan() || dt <= 0.0 {
-        0.0
-    } else {
-        r.last_pos.distance(p) / dt
-    };
+    let delta = p - r.last_pos;
     r.last_pos = p;
-    // teleports (respawn) read as standing still
-    let v = if v > 12.0 { 0.0 } else { v };
+    // Ignore spawn and teleport discontinuities for direction as well as speed.
+    r.anim.motion.velocity = if dt > 0.0 && delta.length_squared() <= (12.0 * dt).powi(2) {
+        delta / dt
+    } else {
+        Vec2::ZERO
+    };
+    let v = r.anim.motion.velocity.length();
     r.speed += (v - r.speed) * (dt * 10.0).min(1.0);
     r.speed
 }
@@ -673,6 +695,16 @@ fn drive_player(
         // the player's root looks down local −Z; the model faces +Z
         let f = t.forward();
         r.yaw = f.x.atan2(f.z);
+        r.anim.motion.low = !mounted && (stance.sneak || stance.low_cover);
+        if r.anim
+            .motion
+            .health
+            .replace(state.hp)
+            .is_some_and(|hp| hp > state.hp)
+            && !mounted
+        {
+            r.anim.hurt();
+        }
         if fired {
             r.anim.fire();
         }
@@ -711,6 +743,10 @@ fn drive_soldiers(
         r.speed = s.moved;
         // original: mesh.rotation.y = π/2 − dir (model faces +Z)
         r.yaw = FRAC_PI_2 - s.dir;
+        r.anim.motion.low = s.crouch;
+        r.anim
+            .motion
+            .gesture(s.m_hit, crate::combat::tuning::MELEE_WINDUP, false, dt);
         if fire.iter().any(|p| p.distance(s.pos) < 0.6) {
             r.anim.fire();
         }
@@ -749,6 +785,30 @@ fn animate_rigs(
         let (state, yaw, speed) = (r.state, r.yaw, r.speed);
         r.anim.animate(state, yaw, speed, dt);
         let mut o = r.anim.out;
+        let melee_progress = player
+            .filter(|_| state != AnimState::Death && r.ride_blend <= f32::EPSILON)
+            .and_then(|_| player_gun.as_deref().and_then(|gun| gun.melee_progress()));
+        if state != AnimState::Death {
+            if let Some(fam) = r.anim.gun {
+                motion::carry(
+                    &mut o,
+                    &r.offset,
+                    fam,
+                    r.anim.w_aim,
+                    r.anim.phase,
+                    speed,
+                    &r.anim.motion,
+                );
+            } else if !p.built.gun.is_empty() {
+                // Maintain a loose elbow while the one-handed prop follows the wrist.
+                o.la_r.x = o.la_r.x.min(-0.42);
+                o.hand_r = Quat::from_rotation_x(-0.16 + 0.08 * r.anim.phase.sin());
+            }
+            if let Some(t) = melee_progress {
+                motion::swing(&mut o, t, p.built.gun);
+            }
+            r.anim.out = o;
+        }
         let mounted = player.and_then(|_| vehicles.as_deref().and_then(|fleet| fleet.current()));
         if player.is_some() {
             let target = if mounted.is_some() { 1.0 } else { 0.0 };
@@ -779,15 +839,6 @@ fn animate_rigs(
                     Visibility::Inherited
                 });
             }
-        }
-        if player.is_some()
-            && let Some(progress) = player_gun.as_deref().and_then(|gun| gun.melee_progress())
-        {
-            let swing = (progress * PI).sin();
-            o.ua_r.x -= swing * 1.5;
-            o.ua_r.z -= swing * 0.4;
-            o.la_r.x -= swing * 0.8;
-            o.chest.y += (progress - 0.44) * swing * 0.8;
         }
         if let Some(f) = p.flash
             && let Ok(mut v) = vis.get_mut(f)
@@ -836,17 +887,24 @@ fn animate_rigs(
         );
         set(&mut tf, J::Spine, None, e(o.spine));
         set(&mut tf, J::Chest, None, e(o.chest));
-        set(&mut tf, J::Head, None, e(o.head));
+        let neck = Quat::IDENTITY.slerp(e(o.head), 0.36);
+        set(&mut tf, J::Neck, None, neck);
+        set(&mut tf, J::Head, None, neck.inverse() * e(o.head));
         set(&mut tf, J::ThL, None, e(o.th_l));
         set(&mut tf, J::ThR, None, e(o.th_r));
         set(&mut tf, J::ShL, None, Quat::from_rotation_x(o.sh_l));
         set(&mut tf, J::ShR, None, Quat::from_rotation_x(o.sh_r));
-        set(&mut tf, J::FtL, None, Quat::from_rotation_x(o.ft_l));
-        set(&mut tf, J::FtR, None, Quat::from_rotation_x(o.ft_r));
+        // Counter-roll the sole rather than tipping the foot with the hip.
+        let foot =
+            |pitch: f32, roll: f32| Quat::from_rotation_x(pitch) * Quat::from_rotation_z(-roll);
+        set(&mut tf, J::FtL, None, foot(o.ft_l, o.th_l.z));
+        set(&mut tf, J::FtR, None, foot(o.ft_r, o.th_r.z));
         set(&mut tf, J::UaL, None, e(o.ua_l));
         set(&mut tf, J::UaR, None, e(o.ua_r));
         set(&mut tf, J::LaL, None, e(o.la_l));
         set(&mut tf, J::LaR, None, e(o.la_r));
+        set(&mut tf, J::HandL, None, o.hand_l);
+        set(&mut tf, J::HandR, None, o.hand_r);
         set(&mut tf, J::Weapon, None, e(o.weapon));
         set(
             &mut tf,
