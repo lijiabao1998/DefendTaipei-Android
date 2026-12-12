@@ -221,6 +221,13 @@ pub struct BldBase(pub u32);
 #[require(RenderLayers)]
 pub struct BldDetail(pub u32);
 
+/// Full-height shadow of a building's walls while the cutaway lowers them to a
+/// ring (the player is inside, or upstairs). It shares the walls' meshes, sits on
+/// [`SHADOW_ONLY_LAYER`] and is hidden whenever the walls stand at full height,
+/// so the building's shadow does not shrink when the player walks in.
+#[derive(Component, Clone)]
+pub struct BldWallShadow(pub u32);
+
 /// Render layer that the game camera never draws but the sun renders into its
 /// shadow map. The cutaway moves roofs and facade detail here instead of hiding
 /// them: hidden meshes cast no shadow, so the shade around a walking player
@@ -298,6 +305,7 @@ pub(crate) fn material(m: &MapMaterials, k: Mat) -> Handle<StandardMaterial> {
 }
 
 /// Spawn one entity per material of `parts` under `parent`, each with `extra`.
+/// Returns the uploaded mesh of each material.
 pub(super) fn spawn_parts_cutaway<B: Bundle + Clone>(
     c: &mut ChildSpawnerCommands,
     meshes: &mut Assets<Mesh>,
@@ -305,9 +313,10 @@ pub(super) fn spawn_parts_cutaway<B: Bundle + Clone>(
     cutaway_mats: Option<&occlusion::CutawayMaterials>,
     parts: Parts,
     extra: B,
-) {
+) -> Vec<(Mat, Handle<Mesh>)> {
     let mut v: Vec<_> = parts.0.into_iter().filter(|(_, m)| !m.is_empty()).collect();
     v.sort_by_key(|(k, _)| *k);
+    let mut uploaded = Vec::with_capacity(v.len());
     for (k, m) in v {
         let (min, max) = m.aabb();
         let geometry = MapMeshGeometry {
@@ -323,6 +332,7 @@ pub(super) fn spawn_parts_cutaway<B: Bundle + Clone>(
                 .map(Vec2::from_array),
         };
         let mesh = meshes.add(m.into_mesh());
+        uploaded.push((k, mesh.clone()));
         if let Some(cut_handle) = cutaway_mats.and_then(|cm| cm.material(k)) {
             c.spawn((
                 Mesh3d(mesh),
@@ -341,6 +351,7 @@ pub(super) fn spawn_parts_cutaway<B: Bundle + Clone>(
             ));
         }
     }
+    uploaded
 }
 
 /// Upload a built chunk. Returns the chunk's root entity.
@@ -380,7 +391,7 @@ fn spawn_chunk_cutaway(
                             Mat::Wall(i) => Some(*i as usize),
                             _ => None,
                         });
-                        spawn_parts_cutaway(
+                        let walls = spawn_parts_cutaway(
                             bp,
                             meshes,
                             mats,
@@ -395,6 +406,16 @@ fn spawn_chunk_cutaway(
                                 Transform::default(),
                             ),
                         );
+                        for (k, mesh) in walls {
+                            bp.spawn((
+                                Mesh3d(mesh),
+                                MeshMaterial3d(material(mats, k)),
+                                BldWallShadow(id),
+                                RenderLayers::layer(SHADOW_ONLY_LAYER),
+                                Transform::default(),
+                                Visibility::Hidden,
+                            ));
+                        }
                         spawn_parts_cutaway(
                             bp,
                             meshes,
@@ -804,6 +825,7 @@ fn cutaway(
     >,
     mut roofs: Query<(&BldRoof, &mut RenderLayers), Without<BldDetail>>,
     mut details: Query<(&BldDetail, &mut RenderLayers), Without<BldRoof>>,
+    mut wall_shadows: Query<(&BldWallShadow, &mut Visibility)>,
     upstairs: Option<Res<crate::upstairs::Upstairs>>,
 ) {
     let (Some(player), Some(mats)) = (player, mats) else {
@@ -878,6 +900,14 @@ fn cutaway(
         if tf.scale.y != sy {
             tf.scale.y = sy;
         }
+    }
+    // Lowered walls keep their full-height shadow through their shadow-only twin.
+    for (shadow, mut v) in &mut wall_shadows {
+        v.set_if_neq(if height_scale(shadow.0) < 1.0 {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
     }
     // Cut roofs and detail move to the shadow-only layer rather than being hidden,
     // so the camera sees through them while the sun's shadow stays where it was.
@@ -1104,6 +1134,29 @@ mod streaming_work_tests {
                 assert_eq!(wall.faded, hidden);
                 assert_eq!(transform.scale.y, if hidden { 0.12 } else { 1.0 });
             }
+            let mut twins = 0;
+            for (shadow, layers, visibility, transform) in app
+                .world_mut()
+                .query::<(&BldWallShadow, &RenderLayers, &Visibility, &Transform)>()
+                .iter(app.world())
+            {
+                twins += 1;
+                assert_eq!(shadow.0, b.id);
+                assert!(
+                    is_cut_away(layers),
+                    "the wall shadow is never drawn by the camera"
+                );
+                assert_eq!(
+                    transform.scale.y, 1.0,
+                    "the wall shadow keeps the full height"
+                );
+                assert_eq!(
+                    *visibility != Visibility::Hidden,
+                    hidden,
+                    "the wall shadow stands in only while the walls are lowered"
+                );
+            }
+            assert!(twins > 0);
         }
     }
 
