@@ -1,0 +1,76 @@
+name: Android release comparison
+
+# Ordinary game changes and main releases do not pay for another emulator.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/android-compare.yml
+      - scripts/emulator-performance-pair.py
+      - scripts/tests/test_emulator_performance_pair.py
+      - game/tests/fixtures/android-performance-save.json
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: Earlier release tag (defaults to the previous release)
+        type: string
+      candidate:
+        description: Later release tag (defaults to the latest release)
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Paired Android frame samples
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the published emulator packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ inputs.baseline }}
+          AFTER: ${{ inputs.candidate }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t tags < <(gh release list --limit 2 --exclude-drafts --exclude-pre-releases --json tagName --jq '.[].tagName')
+          before=${BEFORE:-${tags[1]}}
+          after=${AFTER:-${tags[0]}}
+          [[ "$before" != "$after" ]]
+          for tag in "$before" "$after"; do
+            [[ "$tag" =~ ^build-[0-9]+-[a-f0-9]{7,40}$ ]]
+            name=DefendTaipei-x86_64-emulator.apk
+            gh release download "$tag" -p "$name" -p SHA256SUMS.txt -D "$tag"
+            (cd "$tag" && grep -E '  DefendTaipei-x86_64-emulator\.apk$' SHA256SUMS.txt | sha256sum -c -)
+            bash android/test-signing/verify-apk.sh "$tag/$name"
+            mv "$tag/$name" "$tag.apk"
+          done
+          echo "BASELINE=$before.apk" >> "$GITHUB_ENV"
+          echo "CANDIDATE=$after.apk" >> "$GITHUB_ENV"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          cores: 2
+          ram-size: 2560M
+          emulator-options: -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -no-boot-anim -camera-back none
+          disable-animations: true
+          script: python3 scripts/emulator-performance-pair.py "$BASELINE" "$CANDIDATE" --out comparison
+      - name: Save both orderings and all four source reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-release-comparison
+          path: comparison/
+          if-no-files-found: error
+          retention-days: 14
