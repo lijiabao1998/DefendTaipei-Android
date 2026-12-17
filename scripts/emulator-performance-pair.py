@@ -45,6 +45,7 @@ def capture(apk: Path, out: Path, save: bytes) -> dict:
         perf.tap_point(195, 599, r'DTUI action=Continue')
         audio.wait_log(r'DTUI flow=Playing ')
         audio.wait_log(r'DTLOADING done job=Continue failed=false')
+        audio.wait_lifted()
         layout = perf.open_performance(perf.pause_settings(), 1)
         audio.tap(layout['capture'], r'DTSETTINGS action=capture_start')
         audio.wait_log(r'DTPERFORMANCE capture=waiting')

@@ -43,6 +43,17 @@ The screen comes back for:
 A press that lands while the boot screen is still fading away hands the
 screen straight to that job instead of waiting for the fade.
 
+**The run under it stands still** until the screen has faded away
+(`loading::hold_world`). It holds `PauseOpen`, the switch everything in a run
+already stops for, from the run's first frame on: no clock, no shots, no
+hunger, and the opening's own clock waits too. People, vehicles, loot and
+streets are still set up meanwhile, so nothing turns up late. There is no
+pause menu under the screen, and presses and the skip keys reach nothing.
+Esc, Back, another window or putting the app away meanwhile opens the run on
+the pause menu. The log says `DTLOADING held flow=…` and then `DTLOADING
+lifted flow=… pause=…`; the emulator checks wait for the second before they
+tap.
+
 A system that calls `map::world()` before the world thread is done would block
 the frame; `boot::early_world` logs `DTBOOT early_world caller=<file:line>`
 once per call site so such callers can be moved into a stage.

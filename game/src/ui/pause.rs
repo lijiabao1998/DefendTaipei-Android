@@ -51,7 +51,16 @@ pub(super) fn drive_pause(
     existing: Query<Entity, With<PauseRoot>>,
     mut settings: ResMut<super::settings::SettingsUi>,
     mut flush: MessageWriter<crate::settings::FlushSettings>,
+    mut hold: ResMut<super::loading::LoadingHold>,
 ) {
+    if hold.on {
+        // Still behind the loading screen, where no menu could be seen. Esc or
+        // Back meanwhile is kept for when the screen is gone.
+        for _ in toggles.read() {
+            hold.menu = !hold.menu;
+        }
+        return;
+    }
     if !matches!(flow.get(), GameFlow::Playing) {
         toggles.clear();
         close(&mut commands, &mut pause, &existing);
