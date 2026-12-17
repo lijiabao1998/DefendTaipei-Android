@@ -67,6 +67,7 @@ impl Plugin for FlowUiPlugin {
             .init_resource::<crate::dialogue::Dialogue>()
             .add_message::<crate::dialogue::DialogueChosen>()
             .init_resource::<PauseOpen>()
+            .init_resource::<loading::LoadingHold>()
             .init_resource::<settings::SettingsUi>()
             .init_resource::<settings::SettingsCache>()
             .init_resource::<crate::audio::AudioSettings>()
@@ -151,6 +152,11 @@ impl Plugin for FlowUiPlugin {
                     loading::spawn
                         .after(crate::i18n::load_font)
                         .after(crate::settings::LoadSettings),
+                )
+                .add_systems(
+                    StateTransition,
+                    loading::hold_world
+                        .after(bevy::state::state::StateTransitionSystems::EnterSchedules),
                 )
                 .add_systems(PostUpdate, loading::update.in_set(UiBuildSet));
         }

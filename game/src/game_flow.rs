@@ -331,8 +331,10 @@ fn prologue(
     mut campaign: ResMut<Campaign>,
     mut alerts: MessageWriter<StoryAlert>,
     mut broadcasts: MessageWriter<StoryBroadcast>,
+    pause: Option<Res<crate::ui::PauseOpen>>,
 ) {
-    if !matches!(state.get(), GameFlow::Prologue) {
+    // held still while the loading screen is over it
+    if pause.is_some_and(|p| p.0) || !matches!(state.get(), GameFlow::Prologue) {
         return;
     }
     campaign.prologue_t += time.delta_secs();
