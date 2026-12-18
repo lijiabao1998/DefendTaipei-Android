@@ -45,15 +45,18 @@ The screen comes back for:
 
 **On screen is not yet drawn.** Until the graphics card has compiled a
 pipeline, everything drawn with it is left out of the picture, and right after
-a load that can be whole streets. A quick Continue used to lift the screen with
-a third of the pipelines still compiling (26 of 83 on the development laptop,
-measured in DefendTaipei-Zombie, which shares this code): the run moved on an
-almost empty city for three to four seconds, and the street was whole only
-after five to six. So before a street that will be seen, the screen also waits
-until the render world has no pipeline left to compile (`loading::Compiling`,
-counted after every rendered frame from `PipelineCache::waiting_pipelines`),
-for 25 real seconds at most (`DRAWING_SECS`), so that a pipeline that never
-finishes cannot keep a run from starting. The bar's last stretch says
+a load that can be whole streets. A Continue two seconds after the title used
+to lift the screen with 19 to 25 of 81 to 85 pipelines still compiling on the
+development laptop: the run moved on a city that was mostly missing for two to
+eight seconds, and the street was whole only six to ten seconds after the
+press. The pipelines come in no useful order: in the worst of those runs the
+walls and the ground were among the last, nine seconds after the press, so
+waiting for most of them is not enough. So before a street that will be seen,
+the screen also waits until the render world has no pipeline left to compile
+(`loading::Compiling`, counted after every rendered frame from
+`PipelineCache::waiting_pipelines`), for 25 real seconds at most
+(`DRAWING_SECS`), so that a pipeline that never finishes cannot keep a run
+from starting. The bar's last stretch says
 「準備畫面 n / m」 meanwhile. The title and the opening cover the whole city, so
 the compiling goes on behind them, and someone who reads them never waits for
 it. The log says `DTLOADING drawn job=… waited_ms=… peak=… compiling=…` when
