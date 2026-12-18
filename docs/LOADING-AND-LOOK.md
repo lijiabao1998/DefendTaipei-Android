@@ -39,6 +39,26 @@ The screen comes back for:
 - **A departure whose streets are not built yet** (the player left the title
   within a few seconds): until the same chunks are on screen. Walking or
   driving never brings it up.
+- **An opening that ends before its street can be drawn** (skipped at once):
+  from the run's first frame until the street is drawn, as below
+  (`loading::cover_the_street`).
+
+**On screen is not yet drawn.** Until the graphics card has compiled a
+pipeline, everything drawn with it is left out of the picture, and right after
+a load that can be whole streets. A quick Continue used to lift the screen with
+a third of the pipelines still compiling (26 of 83 on the development laptop,
+measured in DefendTaipei-Zombie, which shares this code): the run moved on an
+almost empty city for three to four seconds, and the street was whole only
+after five to six. So before a street that will be seen, the screen also waits
+until the render world has no pipeline left to compile (`loading::Compiling`,
+counted after every rendered frame from `PipelineCache::waiting_pipelines`),
+for 25 real seconds at most (`DRAWING_SECS`), so that a pipeline that never
+finishes cannot keep a run from starting. The bar's last stretch says
+「準備畫面 n / m」 meanwhile. The title and the opening cover the whole city, so
+the compiling goes on behind them, and someone who reads them never waits for
+it. The log says `DTLOADING drawn job=… waited_ms=… peak=… compiling=…` when
+the drawing held the screen up, and `DTLOADING job=Streets compiling=…` when
+an opening ended too early.
 
 A press that lands while the boot screen is still fading away hands the
 screen straight to that job instead of waiting for the fade.
