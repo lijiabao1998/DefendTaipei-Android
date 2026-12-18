@@ -193,6 +193,8 @@ tap_wait 262 784 'DTUI action=NewGame$' 'DTUI flow=Prologue '
 wait_lifted
 capture 02-prologue-portrait 390 844
 tap_wait 195 328 'DTUI action=Skip$' 'DTUI flow=Playing '
+# A street still compiling brings the loading screen back over the run.
+wait_lifted
 capture 03-playing-portrait 390 844
 
 # The map tool creates a note only when the finger is released. A regular short
